@@ -60,6 +60,8 @@ NVIDIA_LIBS_WINE = Path("/app/lib/nvidia-libs/lib/wine")
 NVIDIA_LIBS_BIN = Path("/app/lib/nvidia-libs/bin")
 OCL_VENDORS_DIR = Path("/app/etc/OpenCL/vendors")
 TESTS_DIR = Path("/app/share/bambuscan/tests")
+UDEV_RULES_FILE = Path("/app/share/bambuscan/70-bambuscan.rules")
+WINE_WIN64_DIR = Path("/app/lib/wine/x86_64-windows")
 
 WIFI_STATE_WINPATH = r"C:\users\Public\bambuscan-wifi-bridge.json"
 WIFI_BRIDGE_WINPATH = r"Z:\app\bin\bambuscan-wifi-bridge"
@@ -509,6 +511,20 @@ def sync_bridge_files() -> None:
             log(f"Installed ipconfig.exe -> {dst_ipcfg}")
     else:
         log(f"Warning: bridge ipconfig.exe missing at {IPCONFIG_SRC}")
+
+    # Keep patched Wine builtins synced into existing prefixes (wineboot -u only refreshes on version bumps).
+    drivers_dir = sys32 / "drivers"
+    drivers_dir.mkdir(parents=True, exist_ok=True)
+    for rel_dst, fname in (
+        (sys32 / "winusb.dll", "winusb.dll"),
+        (sys32 / "setupapi.dll", "setupapi.dll"),
+        (drivers_dir / "wineusb.sys", "wineusb.sys"),
+        (drivers_dir / "mountmgr.sys", "mountmgr.sys"),
+    ):
+        src_mod = WINE_WIN64_DIR / fname
+        if src_mod.is_file() and not _files_identical(src_mod, rel_dst):
+            shutil.copy2(src_mod, rel_dst)
+            log(f"Synced patched Wine module {fname} -> {rel_dst}")
 
 
 def map_documents_drive() -> bool:
@@ -1368,6 +1384,50 @@ def cmd_verify_env() -> int:
     else:
         line("MISSING", "netfix preload", str(NETFIX_SO))
 
+    # USB / WinUSB stack & connected scanner permission check
+    winusb_dll = WINE_WIN64_DIR / "winusb.dll"
+    wineusb_so = Path("/app/lib/wine/x86_64-unix/wineusb.so")
+    if winusb_dll.is_file() and wineusb_so.is_file():
+        line("OK", "USB / WinUSB", f"winusb.dll + wineusb.so present (udev rules: {UDEV_RULES_FILE})")
+    else:
+        line("WARN", "USB / WinUSB", f"winusb={winusb_dll.is_file()}, wineusb.so={wineusb_so.is_file()}")
+
+    s1_found = False
+    sys_usb = Path("/sys/bus/usb/devices")
+    if sys_usb.is_dir():
+        for dev_dir in sorted(sys_usb.iterdir()):
+            vid_f = dev_dir / "idVendor"
+            pid_f = dev_dir / "idProduct"
+            if not (vid_f.is_file() and pid_f.is_file()):
+                continue
+            try:
+                vid = vid_f.read_text(encoding="utf-8").strip().lower()
+                pid = pid_f.read_text(encoding="utf-8").strip().lower()
+            except OSError:
+                continue
+            if vid == "39ed" and pid == "0004":
+                s1_found = True
+                try:
+                    bus = int((dev_dir / "busnum").read_text(encoding="utf-8").strip())
+                    addr = int((dev_dir / "devnum").read_text(encoding="utf-8").strip())
+                    devnode = Path(f"/dev/bus/usb/{bus:03d}/{addr:03d}")
+                    rw = os.access(devnode, os.R_OK | os.W_OK)
+                    if rw:
+                        line("OK", "Bambu S1 USB", f"{devnode} readable/writable")
+                    else:
+                        line(
+                            "WARN",
+                            "Bambu S1 USB",
+                            f"{devnode} not writable (run: "
+                            f"flatpak run {APP_ID} --print-udev-rules | sudo tee /etc/udev/rules.d/70-bambuscan.rules >/dev/null && "
+                            f"sudo udevadm control --reload-rules && "
+                            f"sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=39ed --attr-match=idProduct=0004)",
+                        )
+                except (OSError, ValueError):
+                    line("INFO", "Bambu S1 USB", f"detected at {dev_dir.name}")
+    if not s1_found:
+        line("INFO", "Bambu S1 USB", "no Bambu Lab S1 (39ed:0004) currently attached")
+
     # Tests
     if TESTS_DIR.is_dir():
         tests = sorted(p.name for p in TESTS_DIR.iterdir() if p.is_file())
@@ -1407,7 +1467,8 @@ def print_help() -> None:
         "  --install-installer <exe>      Non-interactively import Windows installer .exe\n"
         "  --reinstall                    Re-open GUI installer wizard and re-import\n"
         "  --run-exe <exe> [args...]      Run a Windows .exe or test binary in runtime env\n"
-        "  --verify-env                   Print Wine, CUDA, OpenCL, Vulkan, and bridge status\n"
+        "  --verify-env                   Print Wine, CUDA, OpenCL, Vulkan, USB, and bridge status\n"
+        "  --print-udev-rules             Print host udev rules for Bambu Lab S1 USB access\n"
         "  --shell [bash-args...]         Open interactive shell in Bambu Scan runtime env\n"
         "  -h, --help                     Show this help message\n"
     )
@@ -1426,6 +1487,17 @@ def main(argv: list[str]) -> int:
 
     if first == "--verify-env":
         return cmd_verify_env()
+
+    if first == "--print-udev-rules":
+        if UDEV_RULES_FILE.is_file():
+            sys.stdout.write(UDEV_RULES_FILE.read_text(encoding="utf-8"))
+        else:
+            sys.stdout.write(
+                '# Bambu Lab S1 3D Scanner (USB 3.0 vendor-specific interface)\n'
+                '# Named 70-* so TAG+="uaccess" is applied before systemd\'s 73-seat-late.rules.\n'
+                'SUBSYSTEM=="usb", ATTR{idVendor}=="39ed", ATTR{idProduct}=="0004", TAG+="uaccess"\n'
+            )
+        return 0
 
     if first == "--shell":
         return cmd_shell(argv[1:])
