@@ -1,6 +1,6 @@
 # NVIDIA Libraries Bridge (`SveSop/nvidia-libs` v1.0.5)
 
-Integrates `SveSop/nvidia-libs` `v1.0.5` into `com.bambulab.BambuScan` so Windows CUDA 12 (`cudart64_12.dll`), TensorRT 10.8 (`nvinfer_10.dll`), CUDA–OpenGL interop (`cudaGraphicsGLRegisterImage`), NVML, and NVAPI calls translate cleanly to the host NVIDIA Linux driver (`libcuda.so.1`, `libnvidia-ml.so.1`, `libGLX` / GLVND).
+Integrates `SveSop/nvidia-libs` `v1.0.5` into `io.github.zhujingxi.BambuScan` so Windows CUDA 12 (`cudart64_12.dll`), TensorRT 10.8 (`nvinfer_10.dll`), CUDA–OpenGL interop (`cudaGraphicsGLRegisterImage`), NVML, and NVAPI calls translate cleanly to the host NVIDIA Linux driver (`libcuda.so.1`, `libnvidia-ml.so.1`, `libGLX` / GLVND).
 
 ## Verified Archive
 

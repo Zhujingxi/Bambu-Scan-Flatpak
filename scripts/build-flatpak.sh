@@ -4,11 +4,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-MANIFEST="${REPO_ROOT}/flatpak/com.bambulab.BambuScan.yml"
+MANIFEST="${REPO_ROOT}/flatpak/io.github.zhujingxi.BambuScan.yml"
 BUILD_DIR="${REPO_ROOT}/build-dir"
 REPO_DIR="${REPO_ROOT}/repo"
 STATE_DIR="${REPO_ROOT}/.flatpak-builder"
-BUNDLE_PATH="${REPO_ROOT}/com.bambulab.BambuScan.flatpak"
+BUNDLE_PATH="${REPO_ROOT}/io.github.zhujingxi.BambuScan.flatpak"
 
 DO_INSTALL=1
 DO_BUNDLE=0
@@ -19,7 +19,7 @@ usage() {
   cat <<EOF
 Usage: $(basename "$0") [OPTIONS]
 
-Build (and optionally install/bundle) the com.bambulab.BambuScan Flatpak.
+Build (and optionally install/bundle) the io.github.zhujingxi.BambuScan Flatpak.
 
 Options:
   --no-install         Build and export to OSTree repo only; skip 'flatpak install'
@@ -76,10 +76,10 @@ done
 
 # Pre-flight metadata and launcher syntax checks
 if command -v desktop-file-validate >/dev/null 2>&1; then
-  desktop-file-validate "${REPO_ROOT}/flatpak/com.bambulab.BambuScan.desktop"
+  desktop-file-validate "${REPO_ROOT}/flatpak/io.github.zhujingxi.BambuScan.desktop"
 fi
 if command -v appstreamcli >/dev/null 2>&1; then
-  appstreamcli validate --no-net "${REPO_ROOT}/flatpak/com.bambulab.BambuScan.metainfo.xml"
+  appstreamcli validate --no-net "${REPO_ROOT}/flatpak/io.github.zhujingxi.BambuScan.metainfo.xml"
 fi
 python3 -m py_compile "${REPO_ROOT}/launcher/bambu-scan-launcher"
 
@@ -121,10 +121,10 @@ echo "==> Running: ${BUILDER_CMD[*]} ${BUILDER_ARGS[*]} ${BUILD_DIR} ${MANIFEST}
 
 if [[ "${DO_BUNDLE}" -eq 1 ]]; then
   echo "==> Creating Flatpak bundle at ${BUNDLE_PATH}"
-  flatpak build-bundle "${REPO_DIR}" "${BUNDLE_PATH}" com.bambulab.BambuScan
+  flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo "${REPO_DIR}" "${BUNDLE_PATH}" io.github.zhujingxi.BambuScan
 fi
 
 echo "==> Build complete."
 if [[ "${DO_INSTALL}" -eq 1 ]]; then
-  echo "Run with: flatpak run --user com.bambulab.BambuScan --verify-env"
+  echo "Run with: flatpak run --user io.github.zhujingxi.BambuScan --verify-env"
 fi

@@ -778,7 +778,7 @@ static bool test_tensorrt10(const CudartProcs& rt, const char* modelPathArg) {
     const char* homeEnv = std::getenv("HOME");
     if (homeEnv) {
         std::snprintf(g2Paths[numG2++], sizeof(g2Paths[0]),
-                      "Z:%s/.var/app/com.bambulab.BambuScan/data/bambuscan/app/Bambu Scan/models/G2/image_HQ.model",
+                      "Z:%s/.var/app/io.github.zhujingxi.BambuScan/data/bambuscan/app/Bambu Scan/models/G2/image_HQ.model",
                       homeEnv);
     }
 

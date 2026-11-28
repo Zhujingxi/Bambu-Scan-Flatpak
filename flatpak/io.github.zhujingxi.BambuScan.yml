@@ -1,4 +1,4 @@
-app-id: com.bambulab.BambuScan
+app-id: io.github.zhujingxi.BambuScan
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
@@ -141,9 +141,9 @@ modules:
     build-commands:
       - install -Dm755 launcher/bambu-scan-launcher /app/bin/bambu-scan-launcher
       - install -Dm644 flatpak/nvidia.icd /app/etc/OpenCL/vendors/nvidia.icd
-      - install -Dm644 flatpak/com.bambulab.BambuScan.desktop /app/share/applications/com.bambulab.BambuScan.desktop
-      - install -Dm644 flatpak/com.bambulab.BambuScan.metainfo.xml /app/share/metainfo/com.bambulab.BambuScan.metainfo.xml
-      - install -Dm644 flatpak/com.bambulab.BambuScan.svg /app/share/icons/hicolor/scalable/apps/com.bambulab.BambuScan.svg
+      - install -Dm644 flatpak/io.github.zhujingxi.BambuScan.desktop /app/share/applications/io.github.zhujingxi.BambuScan.desktop
+      - install -Dm644 flatpak/io.github.zhujingxi.BambuScan.metainfo.xml /app/share/metainfo/io.github.zhujingxi.BambuScan.metainfo.xml
+      - install -Dm644 flatpak/io.github.zhujingxi.BambuScan.svg /app/share/icons/hicolor/scalable/apps/io.github.zhujingxi.BambuScan.svg
     sources:
       - type: dir
         path: ..

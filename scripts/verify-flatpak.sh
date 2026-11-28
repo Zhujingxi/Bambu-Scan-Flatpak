@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 #
-# verify-flatpak.sh - End-to-end verification suite for com.bambulab.BambuScan Flatpak.
+# verify-flatpak.sh - End-to-end verification suite for io.github.zhujingxi.BambuScan Flatpak.
 #
 # Validates:
 #   1. Flatpak user install metadata & desktop entry (desktop-file-validate) + --verify-env
-#   2. Installer import (--install-installer) & extracted payload under ~/.var/app/com.bambulab.BambuScan/data
+#   2. Installer import (--install-installer) & extracted payload under ~/.var/app/io.github.zhujingxi.BambuScan/data
 #   3. GPU verification (gpu_verify.exe: CUDA 12, TensorRT 10, CUDA-GL interop, OpenCL 3.0, Vulkan)
 #   4. Network / Wi-Fi tests (wlan_test.exe live wlo1 + WLANAPI_MOCK_AP=1, icmp_test.exe, ipconfig /release)
 #   5. Live GUI launch of Bambu Scan.exe on DISPLAY=:0, window & log verification, clean teardown
 
 set -uo pipefail
 
-APP_ID="com.bambulab.BambuScan"
+APP_ID="io.github.zhujingxi.BambuScan"
 INSTALLER_PATH="${HOME}/Downloads/Bambu_Scan_01.00.00.50_public_win64.exe"
 SKIP_INSTALL=0
 SKIP_GUI=0
@@ -27,7 +27,7 @@ Options:
   --skip-install         Skip --install-installer step (still checks extracted payload)
   --skip-gui             Skip live GUI launch verification
   --installer <path>     Path to Bambu Scan Windows installer
-  --app-id <id>          Flatpak application ID (default: com.bambulab.BambuScan)
+  --app-id <id>          Flatpak application ID (default: io.github.zhujingxi.BambuScan)
   --gui-timeout <sec>    Seconds to wait for Bambu Scan GUI window/logs (default: 20)
   --log-dir <dir>        Directory for verification logs (default: /tmp/subagent4-bench/verify-logs)
   -v, --verbose          Print full output of each check
@@ -215,7 +215,7 @@ else
     fi
 fi
 
-# Check extracted files inside ~/.var/app/com.bambulab.BambuScan/data
+# Check extracted files inside ~/.var/app/io.github.zhujingxi.BambuScan/data
 if [[ -d "$DATA_DIR" ]]; then
     C_EXE_PATH="$DATA_DIR/wineprefix/drive_c/Program Files/Bambu Scan/Bambu Scan.exe"
     if [[ -f "$C_EXE_PATH" ]]; then
@@ -243,6 +243,11 @@ if [[ -d "$DATA_DIR" ]]; then
         record_result "PASS" "documents_drive" "D: maps the Documents folder (or Documents is not a symlink)"
     else
         record_result "FAIL" "documents_drive" "dosdevices/d: does not point at $(readlink -f "$DOCS_LINK")"
+    fi
+    if grep -qs 'DefaultProjectSaveDir.*users.*Documents' "$DATA_DIR"/wineprefix/drive_c/users/*/AppData/Local/BambuScan/Data/BambuScan.conf; then
+        record_result "FAIL" "project_dir" "default project folder is under the symlinked Documents path"
+    else
+        record_result "PASS" "project_dir" "default project folder is not under the symlinked Documents path"
     fi
 
     for dll in msvcp140.dll vcomp140.dll wlanapi.dll ipconfig.exe; do

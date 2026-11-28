@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-APP_ID = "com.bambulab.BambuScan"
+APP_ID = "io.github.zhujingxi.BambuScan"
 
 XDG_DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local/share"))
 XDG_CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
@@ -327,6 +327,12 @@ def apply_wine_registry_config(env: dict[str, str]) -> None:
                 "",
             ]
         )
+        # The app defaults new projects to %USERPROFILE%\Documents (the symlink); seed D: before its first run.
+        conf = WINEPREFIX / "drive_c/users" / get_wine_username() / "AppData/Local/BambuScan/Data/BambuScan.conf"
+        if not conf.exists():
+            conf.parent.mkdir(parents=True, exist_ok=True)
+            seed = {"preferences": {"DefaultProjectSaveDir": "D:\\BambuScan\\Projects"}, "schema_version": 1}
+            conf.write_text(json.dumps(seed), encoding="utf-8")
 
     reg_path = DATA_DIR / f".bambuscan-{os.getpid()}.reg"
     try:

@@ -5,7 +5,7 @@ run-benchmarks.py - Multi-runtime GPU, Wi-Fi, and startup benchmark suite.
 Compares:
   1. Native Linux CUDA (host native_cuda_bench, plus optional inside-Flatpak sandbox run)
   2. Host Wine 9.0 (/usr/bin/wine in isolated /tmp/subagent4-bench/wp9 with SveSop nvidia-libs v1.0.5)
-  3. Installed Flatpak (com.bambulab.BambuScan, Wine 11.0)
+  3. Installed Flatpak (io.github.zhujingxi.BambuScan, Wine 11.0)
 
 Writes structured comparison metrics and overhead percentages to bench-results/summary.json.
 All temporary builds, extracted DLLs, and Wine prefixes stay under /tmp/subagent4-bench.
@@ -29,7 +29,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_WORK_DIR = Path("/tmp/subagent4-bench")
-DEFAULT_APP_ID = "com.bambulab.BambuScan"
+DEFAULT_APP_ID = "io.github.zhujingxi.BambuScan"
 DEFAULT_INSTALLER = Path.home() / "Downloads/Bambu_Scan_01.00.00.50_public_win64.exe"
 NVIDIA_LIBS_URL = (
     "https://github.com/SveSop/nvidia-libs/releases/download/v1.0.5/nvidia-libs-v1.0.5.tar.xz"
@@ -974,7 +974,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--app-id",
         default=DEFAULT_APP_ID,
-        help="Flatpak application ID (default: com.bambulab.BambuScan)",
+        help="Flatpak application ID (default: io.github.zhujingxi.BambuScan)",
     )
     parser.add_argument(
         "--installer",

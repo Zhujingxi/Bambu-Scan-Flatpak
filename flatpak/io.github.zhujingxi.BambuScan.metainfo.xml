@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>com.bambulab.BambuScan</id>
+  <id>io.github.zhujingxi.BambuScan</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>Bambu Scan</name>
+  <name>Bambu Scan (unofficial)</name>
   <summary>3D Scanning &amp; Mesh Processing (Bambu Lab S1)</summary>
   <description>
     <p>
@@ -17,11 +17,11 @@
       a graphical setup wizard imports the official Bambu Scan Windows installer.
     </p>
   </description>
-  <launchable type="desktop-id">com.bambulab.BambuScan.desktop</launchable>
-  <developer id="com.bambulab">
+  <launchable type="desktop-id">io.github.zhujingxi.BambuScan.desktop</launchable>
+  <developer id="io.github.zhujingxi">
     <name>Bambu Scan Linux Wrapper Contributors</name>
   </developer>
-  <url type="homepage">https://bambulab.com/</url>
+  <url type="homepage">https://github.com/Zhujingxi/bambus1-flatpack</url>
   <provides>
     <binary>bambu-scan-launcher</binary>
   </provides>

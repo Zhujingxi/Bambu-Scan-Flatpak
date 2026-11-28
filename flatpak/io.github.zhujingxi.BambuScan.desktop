@@ -1,10 +1,10 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Bambu Scan
+Name=Bambu Scan (unofficial)
 Comment=3D Scanning & Mesh Processing (Bambu Lab S1)
 Exec=bambu-scan-launcher %u
-Icon=com.bambulab.BambuScan
+Icon=io.github.zhujingxi.BambuScan
 Terminal=false
 Categories=Graphics;3DGraphics;Engineering;
 MimeType=x-scheme-handler/bambu-scan;

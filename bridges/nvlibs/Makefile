@@ -1,6 +1,6 @@
-# SveSop/nvidia-libs v1.0.5 integration for com.bambulab.BambuScan
+# SveSop/nvidia-libs v1.0.5 integration for io.github.zhujingxi.BambuScan
 #
-# In the Flatpak build (flatpak/com.bambulab.BambuScan.yml), Flatpak's own
+# In the Flatpak build (flatpak/io.github.zhujingxi.BambuScan.yml), Flatpak's own
 # archive source downloads and verifies nvidia-libs-v1.0.5-fakedll.tar.xz
 # into /app/lib/nvidia-libs. This Makefile provides standalone staging,
 # SHA-256 verification, and prefix installation for local testing.

@@ -1,6 +1,6 @@
 {
   "timestamp_utc": "2026-11-27T14:59:38.032037+00:00",
-  "app_id": "com.bambulab.BambuScan",
+  "app_id": "io.github.zhujingxi.BambuScan",
   "workload_config": {
     "points": 2000000,
     "frames": 60,
@@ -95,7 +95,7 @@
         "nvencodeapi64.dll",
         "nvapi64.dll"
       ],
-      "bambu_dll_dir": "/home/jingxi/.var/app/com.bambulab.BambuScan/data/wineprefix/drive_c/Program Files/Bambu Scan",
+      "bambu_dll_dir": "/home/jingxi/.var/app/io.github.zhujingxi.BambuScan/data/wineprefix/drive_c/Program Files/Bambu Scan",
       "gpu": {
         "backend": "wine_cudart12_nvinfer10",
         "device_index": 0,
@@ -151,7 +151,7 @@
     },
     "flatpak_wine11": {
       "status": "ok",
-      "app_id": "com.bambulab.BambuScan",
+      "app_id": "io.github.zhujingxi.BambuScan",
       "wine_version": "wine-11.0",
       "gpu": {
         "backend": "wine_cudart12_nvinfer10",
