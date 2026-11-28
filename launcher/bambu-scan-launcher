@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import datetime
+import fcntl
 import json
 import os
 import pwd
@@ -32,6 +33,7 @@ APP_DIR = DATA_DIR / "app"
 APP_WORK_DIR = APP_DIR / "Bambu Scan"
 APP_EXE = APP_WORK_DIR / "Bambu Scan.exe"
 STAMP_FILE = DATA_DIR / ".install-stamp.json"
+SESSION_LOCK_FILE = DATA_DIR / ".session.lock"
 WINEPREFIX = XDG_DATA_HOME / "wineprefix"
 C_PROGRAM_FILES = WINEPREFIX / "drive_c/Program Files"
 C_APP_WORK_DIR = C_PROGRAM_FILES / "Bambu Scan"
@@ -1059,6 +1061,48 @@ def run_gui_installer() -> bool:
     return True
 
 
+class SessionLock:
+    """Coordinate primary/secondary launcher instances across Flatpak PID namespaces.
+
+    Each `flatpak run` executes in its own PID namespace, so scanning /proc cannot
+    detect an already-running Bambu Scan instance or its wifi-bridge daemon. Holding
+    a non-blocking exclusive flock on a shared file under DATA_DIR lets secondary
+    invocations (such as `bambu-scan://?ticket=...` OAuth callbacks from a browser)
+    hand off to the running app without clobbering the wifi-bridge state file or
+    running `wineserver -k` on exit.
+    """
+
+    def __init__(self) -> None:
+        self._fd: int | None = None
+        self.is_primary = False
+
+    def __enter__(self) -> "SessionLock":
+        ensure_dirs()
+        fd = os.open(str(SESSION_LOCK_FILE), os.O_CREAT | os.O_RDWR | os.O_CLOEXEC, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            self.is_primary = False
+            log("Active Bambu Scan session detected; running as secondary handoff instance")
+        else:
+            self._fd = fd
+            self.is_primary = True
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self._fd is not None:
+            try:
+                fcntl.flock(self._fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
+            self._fd = None
+
+
 def _is_wifi_bridge_running() -> bool:
     """Check /proc for an active bambuscan-wifi-bridge process."""
     proc_root = Path("/proc")
@@ -1191,29 +1235,37 @@ def resolve_executable(target: str) -> tuple[str, bool]:
 
 def cmd_run_exe(target: str, extra_args: list[str]) -> int:
     """Run a Windows executable (or native test ELF) inside the Bambu Scan runtime."""
-    ensure_prefix_initialized()
-    resolved, is_elf = resolve_executable(target)
-    env = build_runtime_env(include_netfix=True, bootstrap=False)
+    with SessionLock() as session:
+        if session.is_primary or not (WINEPREFIX / ".bambuscan-configured").is_file():
+            ensure_prefix_initialized()
+        resolved, is_elf = resolve_executable(target)
+        env = build_runtime_env(include_netfix=True, bootstrap=False)
 
-    with WifiBridgeManager():
-        if is_elf:
-            cmd = [resolved, *extra_args]
-            log(f"Executing native binary: {cmd}")
-            res = subprocess.run(cmd, env=env, check=False)
-            return res.returncode
+        def _exec_target() -> int:
+            if is_elf:
+                cmd = [resolved, *extra_args]
+                log(f"Executing native binary: {cmd}")
+                res = subprocess.run(cmd, env=env, check=False)
+                return res.returncode
 
-        cwd = str(
-            C_APP_WORK_DIR
-            if C_APP_WORK_DIR.is_dir()
-            else (APP_WORK_DIR if APP_WORK_DIR.is_dir() else Path.cwd())
-        )
-        cmd = [WINE_BIN, resolved, *extra_args]
-        log(f"Executing via Wine (cwd={cwd}): {cmd}")
-        try:
-            res = subprocess.run(cmd, env=env, cwd=cwd, check=False)
-            return res.returncode
-        finally:
-            _shutdown_wineserver(env)
+            cwd = str(
+                C_APP_WORK_DIR
+                if C_APP_WORK_DIR.is_dir()
+                else (APP_WORK_DIR if APP_WORK_DIR.is_dir() else Path.cwd())
+            )
+            cmd = [WINE_BIN, resolved, *extra_args]
+            log(f"Executing via Wine (cwd={cwd}): {cmd}")
+            try:
+                res = subprocess.run(cmd, env=env, cwd=cwd, check=False)
+                return res.returncode
+            finally:
+                if session.is_primary:
+                    _shutdown_wineserver(env)
+
+        if session.is_primary:
+            with WifiBridgeManager():
+                return _exec_target()
+        return _exec_target()
 
 
 def cmd_launch_app(app_args: list[str]) -> int:
@@ -1222,36 +1274,49 @@ def cmd_launch_app(app_args: list[str]) -> int:
         if not run_gui_installer():
             return 1
 
-    ensure_prefix_initialized()
-    if not C_APP_EXE.is_file():
-        _zenity_error("Bambu Scan Missing", f"Executable not found:\n{C_APP_EXE}")
-        return 1
+    with SessionLock() as session:
+        if session.is_primary or not (WINEPREFIX / ".bambuscan-configured").is_file():
+            ensure_prefix_initialized()
+        if not C_APP_EXE.is_file():
+            _zenity_error("Bambu Scan Missing", f"Executable not found:\n{C_APP_EXE}")
+            return 1
+        if session.is_primary:
+            sync_app_icons(C_APP_EXE)
 
-    sync_app_icons(C_APP_EXE)
-
-    env = build_runtime_env(include_netfix=True, bootstrap=False)
-    with WifiBridgeManager():
+        env = build_runtime_env(include_netfix=True, bootstrap=False)
         cmd = [WINE_BIN, WIN_APP_EXE, *app_args]
-        log(f"Launching Bambu Scan (cwd={C_APP_WORK_DIR}): {cmd}")
-        try:
+
+        if session.is_primary:
+            with WifiBridgeManager():
+                log(f"Launching Bambu Scan (cwd={C_APP_WORK_DIR}): {cmd}")
+                try:
+                    res = subprocess.run(cmd, env=env, cwd=str(C_APP_WORK_DIR), check=False)
+                    return res.returncode
+                finally:
+                    _shutdown_wineserver(env)
+        else:
+            log(f"Forwarding args to active Bambu Scan session (cwd={C_APP_WORK_DIR}): {cmd}")
             res = subprocess.run(cmd, env=env, cwd=str(C_APP_WORK_DIR), check=False)
             return res.returncode
-        finally:
-            _shutdown_wineserver(env)
 
 
 def cmd_shell(shell_args: list[str]) -> int:
     """Start an interactive bash shell with the full Bambu Scan environment."""
-    ensure_prefix_initialized()
-    env = build_runtime_env(include_netfix=True, bootstrap=False)
-    cwd = str(
-        C_APP_WORK_DIR
-        if C_APP_WORK_DIR.is_dir()
-        else (APP_WORK_DIR if APP_WORK_DIR.is_dir() else Path.cwd())
-    )
-    shell_bin = shutil.which("bash") or os.environ.get("SHELL") or "/bin/sh"
-    with WifiBridgeManager():
+    with SessionLock() as session:
+        if session.is_primary or not (WINEPREFIX / ".bambuscan-configured").is_file():
+            ensure_prefix_initialized()
+        env = build_runtime_env(include_netfix=True, bootstrap=False)
+        cwd = str(
+            C_APP_WORK_DIR
+            if C_APP_WORK_DIR.is_dir()
+            else (APP_WORK_DIR if APP_WORK_DIR.is_dir() else Path.cwd())
+        )
+        shell_bin = shutil.which("bash") or os.environ.get("SHELL") or "/bin/sh"
         cmd = [shell_bin, *shell_args] if shell_args else [shell_bin, "-i"]
+        if session.is_primary:
+            with WifiBridgeManager():
+                res = subprocess.run(cmd, env=env, cwd=cwd, check=False)
+                return res.returncode
         res = subprocess.run(cmd, env=env, cwd=cwd, check=False)
         return res.returncode
 
