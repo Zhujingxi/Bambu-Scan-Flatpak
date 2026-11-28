@@ -16,6 +16,7 @@ Tested with Bambu Scan `01.00.00.50` and a Bambu S1 over USB 3.0 and Wi-Fi, on a
 | --- | --- |
 | Connecting over USB 3.0 or the scanner's Wi-Fi hotspot, firmware update, live camera | ✅ |
 | Calibration, fusion and meshing (CUDA, TensorRT, OpenCL, Vulkan, NVENC) | ✅ |
+| Bambu Lab account login via browser redirect (`bambu-scan://`) | ✅ |
 | Saving projects to `~/Documents/BambuScan/Projects` | ✅ |
 | Saving to `Desktop` or `Downloads` | ❓ untested |
 | AMD or Intel GPUs | ❌ not supported |
@@ -52,7 +53,7 @@ Normally you just open **Bambu Scan (unofficial)** from the application menu. Th
 
 ### Check that everything works
 
-Prints the status of Wine, the NVIDIA libraries, CUDA, OpenCL, Vulkan and the Wi-Fi bridge.
+Prints the status of Wine, the NVIDIA libraries, CUDA, OpenCL, Vulkan, USB and the Wi-Fi bridge.
 
 ```bash
 flatpak run io.github.zhujingxi.BambuScan --verify-env
@@ -133,6 +134,7 @@ Bambu Scan doesn't work with the scanner under plain Wine. This repo fixes each 
 | The firmware update isn't found | Puts the installer's firmware where the app looks for it | [`launcher/`](launcher/bambu-scan-launcher) |
 | New project fails with "Unable to retrieve disk information" | Maps `~/Documents` to drive `D:` | [`launcher/`](launcher/bambu-scan-launcher) |
 | Calibration is stuck at 0/12 because the soft license can't activate | Gives Wine the machine ID and disk serial the license needs. The license check itself is not changed. | [`bridges/wine/`](bridges/wine/mountmgr-disk-serial.patch), [`launcher/`](launcher/bambu-scan-launcher) |
+| Account login redirects (`bambu-scan://`) from the browser | Registers the `bambu-scan://` URI handler and forwards secondary Flatpak launches to the active session without shutting down Wine | [`flatpak/`](flatpak/io.github.zhujingxi.BambuScan.desktop), [`launcher/`](launcher/bambu-scan-launcher) |
 
 The Wine patches must be rebuilt when the Wine base version changes.
 
