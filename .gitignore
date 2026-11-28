@@ -28,7 +28,5 @@ tmp/
 .cache/
 __pycache__/
 *.pyc
-bench-results/*.raw*
-bench-results/*.log
 !flatpak/*.svg
 !flatpak/*.png

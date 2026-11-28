@@ -113,16 +113,6 @@ modules:
             tests/gpu/gpu_verify.cpp -lgdi32 -lopengl32 -ldxgi -lole32 \
             -o "$DEST/gpu_verify.exe"
         fi
-        if [ -f tests/gpu/gpu_bench.cpp ] && [ ! -f "$DEST/gpu_bench.exe" ]; then
-          /usr/lib/sdk/mingw-w64/bin/x86_64-w64-mingw32-g++ -O2 -std=c++17 -Wall -Wextra \
-            -static-libgcc -static-libstdc++ \
-            tests/gpu/gpu_bench.cpp -lgdi32 -lopengl32 -ldxgi -lole32 \
-            -o "$DEST/gpu_bench.exe"
-        fi
-        if [ -f tests/gpu/native_cuda_bench.c ] && [ ! -f "$DEST/native_cuda_bench" ]; then
-          gcc -O2 -Wall -Wextra tests/gpu/native_cuda_bench.c -ldl -lm \
-            -o "$DEST/native_cuda_bench"
-        fi
         if [ -f tests/wlan/wlan_test.c ] && [ ! -f "$DEST/wlan_test.exe" ]; then
           /usr/lib/sdk/mingw-w64/bin/x86_64-w64-mingw32-gcc -O2 -Wall -Wextra \
             tests/wlan/wlan_test.c -lwlanapi -liphlpapi -ladvapi32 -lws2_32 -lole32 -luuid \
