@@ -24,7 +24,7 @@ Needs x86-64 Linux with Flatpak, an NVIDIA GPU on the proprietary driver, and Ne
 This repository and the Flatpak contain no Bambu Lab software; you supply the official installer.
 
 1. Download `Bambu_Scan_01.00.00.50_public_win64.exe` from Bambu Lab and keep it in `Downloads`, `Documents` or `Desktop` (the only folders the sandbox can read).
-2. Install the bundle. It fetches the freedesktop 26.08 runtime from Flathub:
+2. Download `io.github.zhujingxi.BambuScan.flatpak` from the [latest release](https://github.com/Zhujingxi/bambus1-flatpack/releases/latest) and install it. It fetches the freedesktop 26.08 runtime from Flathub:
    ```bash
    flatpak install --user ./io.github.zhujingxi.BambuScan.flatpak
    ```

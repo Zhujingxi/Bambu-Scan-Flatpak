@@ -7,7 +7,7 @@
     "grid_dim": 256,
     "gpu_bench_cpp": {
       "exists": true,
-      "path": "/home/jingxi/.t3/worktrees/bambus1-flatpack/t3-d5fd1ee4-af393d77b0e1da86/tests/gpu/gpu_bench.cpp",
+      "path": "tests/gpu/gpu_bench.cpp",
       "supports_points_flag": true,
       "supports_frames_flag": true,
       "supports_json_flag": true,
@@ -95,7 +95,7 @@
         "nvencodeapi64.dll",
         "nvapi64.dll"
       ],
-      "bambu_dll_dir": "/home/jingxi/.var/app/io.github.zhujingxi.BambuScan/data/wineprefix/drive_c/Program Files/Bambu Scan",
+      "bambu_dll_dir": "~/.var/app/io.github.zhujingxi.BambuScan/data/wineprefix/drive_c/Program Files/Bambu Scan",
       "gpu": {
         "backend": "wine_cudart12_nvinfer10",
         "device_index": 0,
