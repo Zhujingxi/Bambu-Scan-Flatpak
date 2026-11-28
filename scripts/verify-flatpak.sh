@@ -330,6 +330,14 @@ else
     record_result "FAIL" "ipconfig_release" "ipconfig /release failed (see ${IPCONFIG_LOG})"
 fi
 
+USB_LOG="${LOG_DIR}/04_usb_test.log"
+if run_logged_cmd "$USB_LOG" \
+    flatpak run "$APP_ID" --run-exe /app/share/bambuscan/tests/usb_test.exe; then
+    record_result "PASS" "usb_winusb_test" "usb_test.exe passed (see ${USB_LOG})"
+else
+    record_result "FAIL" "usb_winusb_test" "usb_test.exe failed (see ${USB_LOG})"
+fi
+
 # ---------------------------------------------------------------------------
 # 5. Live GUI launch check of Bambu Scan.exe
 # ---------------------------------------------------------------------------

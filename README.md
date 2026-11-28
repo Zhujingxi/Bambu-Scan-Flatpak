@@ -10,14 +10,14 @@ This repository contains **no Bambu Lab software**. You download the official Wi
 
 ## What works
 
-Tested with Bambu Scan `01.00.00.50` and a Bambu S1 over Wi-Fi, on an RTX 5060 Ti.
+Tested with Bambu Scan `01.00.00.50` and a Bambu S1 over USB 3.0 and Wi-Fi, on an RTX 5060 Ti.
 
 | Feature | Status |
 | --- | --- |
-| Connecting over the scanner's Wi-Fi hotspot, firmware update, live camera | ✅ |
+| Connecting over USB 3.0 or the scanner's Wi-Fi hotspot, firmware update, live camera | ✅ |
 | Calibration, fusion and meshing (CUDA, TensorRT, OpenCL, Vulkan, NVENC) | ✅ |
 | Saving projects to `~/Documents/BambuScan/Projects` | ✅ |
-| USB connection, saving to `Desktop` or `Downloads` | ❓ untested |
+| Saving to `Desktop` or `Downloads` | ❓ untested |
 | AMD or Intel GPUs | ❌ not supported |
 
 ## Requirements
@@ -35,7 +35,14 @@ Tested with Bambu Scan `01.00.00.50` and a Bambu S1 over Wi-Fi, on an RTX 5060 T
    flatpak install --user ./io.github.zhujingxi.BambuScan.flatpak
    ```
 3. Open **Bambu Scan (unofficial)** from the application menu. On first launch a wizard asks for the installer and imports it (about 20 seconds).
-4. Switch the scanner on and connect to it from the app's device card.
+4. Switch the scanner on. Plug it in with a USB 3.0 cable (it connects automatically), or connect over Wi-Fi from the app's device card.
+
+For USB, install the udev rule once so your user can access the scanner:
+
+```bash
+flatpak run io.github.zhujingxi.BambuScan --print-udev-rules | sudo tee /etc/udev/rules.d/70-bambuscan.rules >/dev/null
+sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=39ed --attr-match=idProduct=0004
+```
 
 Projects are saved to `~/Documents/BambuScan/Projects` (`D:\BambuScan\Projects` inside the app).
 
@@ -85,7 +92,8 @@ Run `--verify-env` first. Logs are in `~/.var/app/io.github.zhujingxi.BambuScan/
 | The file picker can't find the installer | Move it into `Downloads`, `Documents` or `Desktop`, or [import it from another folder](#import-an-installer-from-another-folder). |
 | CUDA, OpenCL or Vulkan shows as missing | Run `flatpak update`. This usually happens after an NVIDIA driver update. |
 | Calibration is stuck at 0/12 | Your disk serial wasn't found. See [below](#calibration-stuck-at-012). |
-| The scanner isn't found, or Wi-Fi won't connect | Make sure `nmcli device` doesn't list your Wi-Fi adapter as `unmanaged`, then check `wifi-bridge.log`. |
+| The scanner isn't found over USB | Install the [udev rule](#install), then unplug and replug the scanner. |
+| The scanner isn't found over Wi-Fi, or Wi-Fi won't connect | Make sure `nmcli device` doesn't list your Wi-Fi adapter as `unmanaged`, then check `wifi-bridge.log`. |
 | Internet drops while connected to the scanner | This is expected: your Wi-Fi is joined to the scanner's hotspot. Use a wired connection if you need both. |
 | "Unable to retrieve disk information" when saving | Save inside `~/Documents`. |
 
@@ -105,11 +113,11 @@ You need `flatpak-builder` and, from Flathub, `org.freedesktop.Sdk//26.08` with 
 # Build, install for the current user and export a .flatpak bundle
 ./scripts/build-flatpak.sh --bundle
 
-# Run the end-to-end checks (metadata, import, GPU, Wi-Fi, live GUI launch)
+# Run the end-to-end checks (metadata, import, GPU, Wi-Fi, USB, live GUI launch)
 ./scripts/verify-flatpak.sh --installer ~/Downloads/Bambu_Scan_01.00.00.50_public_win64.exe
 ```
 
-The Wi-Fi checks use your real wireless adapter and can disconnect you from the scanner. The last run passed all 22 checks.
+The Wi-Fi checks use your real wireless adapter and can disconnect you from the scanner.
 
 ## What this repo does
 
@@ -120,12 +128,13 @@ Bambu Scan doesn't work with the scanner under plain Wine. This repo fixes each 
 | Setting up Wine and the app by hand | A first-run wizard imports the official installer into a ready Wine setup | [`launcher/`](launcher/bambu-scan-launcher) |
 | No GPU: CUDA, TensorRT and NVENC don't work | Bundles SveSop [nvidia-libs](https://github.com/SveSop/nvidia-libs) and sets up OpenCL and Vulkan | [`bridges/nvlibs/`](bridges/nvlibs/) |
 | The app can't control Wi-Fi to join the scanner's hotspot | A replacement `wlanapi.dll` that drives NetworkManager, with no root needed | [`bridges/wlanapi/`](bridges/wlanapi/) |
+| Wine has no working USB 3.0 support for the scanner | A Wine patch adds a virtual USB 3.0 hub and WinUSB transfers, plus a udev rule for user access | [`bridges/wine/`](bridges/wine/winusb-support.patch), [`flatpak/70-bambuscan.rules`](flatpak/70-bambuscan.rules) |
 | The scanner isn't discovered or can't be pinged | Resolves the hostname to the real network addresses and allows ping without root | [`bridges/netfix/`](bridges/netfix/), [`bridges/ipconfig/`](bridges/ipconfig/) |
 | The firmware update isn't found | Puts the installer's firmware where the app looks for it | [`launcher/`](launcher/bambu-scan-launcher) |
 | New project fails with "Unable to retrieve disk information" | Maps `~/Documents` to drive `D:` | [`launcher/`](launcher/bambu-scan-launcher) |
 | Calibration is stuck at 0/12 because the soft license can't activate | Gives Wine the machine ID and disk serial the license needs. The license check itself is not changed. | [`bridges/wine/`](bridges/wine/mountmgr-disk-serial.patch), [`launcher/`](launcher/bambu-scan-launcher) |
 
-The Wine patch must be rebuilt when the Wine base version changes.
+The Wine patches must be rebuilt when the Wine base version changes.
 
 ## License
 

@@ -49,23 +49,34 @@ modules:
         sha256: f1c4da7fe5162fca5e8c95db788da0767e77ca67374f5c2ebae9929c41ae62b2
         strip-components: 1
 
-  # Must match the base app's Wine version: only mountmgr.sys is replaced, its unix half stays stock.
-  - name: wine-mountmgr
+  # Must match the base app's Wine version: mountmgr.sys + WinUSB/USB Hub stack (wineusb, winusb, setupapi).
+  - name: wine-patches
     only-arches:
       - x86_64
     buildsystem: simple
     build-commands:
       - mkdir build
-      - cd build && ../configure --enable-archs=x86_64 --disable-tests --without-x --without-freetype --without-wayland
-      - make -C build -j$FLATPAK_BUILDER_N_JOBS dlls/mountmgr.sys/x86_64-windows/mountmgr.sys
-      # Wine searches its own DLL directory before WINEDLLPATH, so the stock file has to be replaced in place.
+      - cd build && ../configure --enable-archs=x86_64 --disable-tests --with-usb --without-x --without-freetype --without-wayland
+      - make -C build -j$FLATPAK_BUILDER_N_JOBS
+          dlls/mountmgr.sys/x86_64-windows/mountmgr.sys
+          dlls/wineusb.sys/x86_64-windows/wineusb.sys
+          dlls/wineusb.sys/wineusb.so
+          dlls/winusb/x86_64-windows/winusb.dll
+          dlls/setupapi/x86_64-windows/setupapi.dll
+      # Wine searches its own DLL directory before WINEDLLPATH, so the stock files have to be replaced in place.
       - install -m644 build/dlls/mountmgr.sys/x86_64-windows/mountmgr.sys /app/lib/wine/x86_64-windows/mountmgr.sys
+      - install -m644 build/dlls/wineusb.sys/x86_64-windows/wineusb.sys /app/lib/wine/x86_64-windows/wineusb.sys
+      - install -m755 build/dlls/wineusb.sys/wineusb.so /app/lib/wine/x86_64-unix/wineusb.so
+      - install -m644 build/dlls/winusb/x86_64-windows/winusb.dll /app/lib/wine/x86_64-windows/winusb.dll
+      - install -m644 build/dlls/setupapi/x86_64-windows/setupapi.dll /app/lib/wine/x86_64-windows/setupapi.dll
     sources:
       - type: archive
         url: https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz
         sha256: c07a6857933c1fc60dff5448d79f39c92481c1e9db5aa628db9d0358446e0701
       - type: patch
         path: ../bridges/wine/mountmgr-disk-serial.patch
+      - type: patch
+        path: ../bridges/wine/winusb-support.patch
 
   - name: bambuscan-bridges
     only-arches:
@@ -123,6 +134,11 @@ modules:
             tests/wlan/icmp_test.c -liphlpapi -lws2_32 \
             -o "$DEST/icmp_test.exe"
         fi
+        if [ -f tests/usb/usb_test.c ] && [ ! -f "$DEST/usb_test.exe" ]; then
+          /usr/lib/sdk/mingw-w64/bin/x86_64-w64-mingw32-gcc -O2 -Wall -Wextra \
+            tests/usb/usb_test.c -lsetupapi -lcfgmgr32 \
+            -o "$DEST/usb_test.exe"
+        fi
     sources:
       - type: dir
         path: ..
@@ -132,6 +148,7 @@ modules:
     build-commands:
       - install -Dm755 launcher/bambu-scan-launcher /app/bin/bambu-scan-launcher
       - install -Dm644 flatpak/nvidia.icd /app/etc/OpenCL/vendors/nvidia.icd
+      - install -Dm644 flatpak/70-bambuscan.rules /app/share/bambuscan/70-bambuscan.rules
       - install -Dm644 flatpak/io.github.zhujingxi.BambuScan.desktop /app/share/applications/io.github.zhujingxi.BambuScan.desktop
       - install -Dm644 flatpak/io.github.zhujingxi.BambuScan.metainfo.xml /app/share/metainfo/io.github.zhujingxi.BambuScan.metainfo.xml
     sources:
