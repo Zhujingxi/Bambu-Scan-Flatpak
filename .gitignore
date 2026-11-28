@@ -30,6 +30,5 @@ __pycache__/
 *.pyc
 bench-results/*.raw*
 bench-results/*.log
-!assets/icon.svg
 !flatpak/*.svg
 !flatpak/*.png

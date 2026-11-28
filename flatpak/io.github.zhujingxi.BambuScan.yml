@@ -20,6 +20,7 @@ finish-args:
   - --filesystem=xdg-documents
   - --filesystem=xdg-download
   - --filesystem=xdg-desktop
+  - --filesystem=xdg-data/icons:create
 
 build-options:
   append-path: /usr/lib/sdk/mingw-w64/bin
@@ -143,7 +144,6 @@ modules:
       - install -Dm644 flatpak/nvidia.icd /app/etc/OpenCL/vendors/nvidia.icd
       - install -Dm644 flatpak/io.github.zhujingxi.BambuScan.desktop /app/share/applications/io.github.zhujingxi.BambuScan.desktop
       - install -Dm644 flatpak/io.github.zhujingxi.BambuScan.metainfo.xml /app/share/metainfo/io.github.zhujingxi.BambuScan.metainfo.xml
-      - install -Dm644 flatpak/io.github.zhujingxi.BambuScan.svg /app/share/icons/hicolor/scalable/apps/io.github.zhujingxi.BambuScan.svg
     sources:
       - type: dir
         path: ..

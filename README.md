@@ -1,5 +1,3 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
-
 # Bambu Scan Flatpak (`io.github.zhujingxi.BambuScan`)
 
 Self-contained user-installable Linux Flatpak wrapper for **Bambu Scan** (`Bambu_Scan_01.00.00.50_public_win64.exe`), targeting x86-64 Linux desktop systems with NVIDIA GPUs (`nvidia-libs` CUDA/TensorRT/NVENC + OpenCL + Vulkan) and NetworkManager Wi-Fi.
