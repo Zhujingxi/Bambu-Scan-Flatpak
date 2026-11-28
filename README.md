@@ -4,7 +4,7 @@ Run Bambu Lab's Windows-only **Bambu Scan** 3D scanner software on Linux. The Fl
 
 > [!WARNING]
 > **This is an unofficial community project. It is not affiliated with, endorsed by or supported by Bambu Lab.**
-> Don't report problems with this Flatpak to Bambu Lab support. Open an [issue here](https://github.com/Zhujingxi/bambus1-flatpack/issues) instead.
+> Don't report problems with this Flatpak to Bambu Lab support. Open an [issue here](https://github.com/Zhujingxi/Bambu-Scan-Flatpak/issues) instead.
 
 This repository contains **no Bambu Lab software**. You download the official Windows installer yourself and the app imports it on first launch.
 
@@ -30,7 +30,7 @@ Tested with Bambu Scan `01.00.00.50` and a Bambu S1 over USB 3.0 and Wi-Fi, on a
 ## Install
 
 1. Download `Bambu_Scan_01.00.00.50_public_win64.exe` from Bambu Lab into `~/Downloads`, `~/Documents` or `~/Desktop` (the only folders the sandbox can read).
-2. Download `io.github.zhujingxi.BambuScan.flatpak` from the [latest release](https://github.com/Zhujingxi/bambus1-flatpack/releases/latest) and install it:
+2. Download `io.github.zhujingxi.BambuScan.flatpak` from the [latest release](https://github.com/Zhujingxi/Bambu-Scan-Flatpak/releases/latest) and install it:
    ```bash
    flatpak install --user ./io.github.zhujingxi.BambuScan.flatpak
    ```
@@ -117,6 +117,8 @@ You need `flatpak-builder` and, from Flathub, `org.freedesktop.Sdk//26.08` with 
 ```
 
 The Wi-Fi checks use your real wireless adapter and can disconnect you from the scanner.
+
+To publish a release, add a `<release version="X">` entry to the [metainfo](flatpak/io.github.zhujingxi.BambuScan.metainfo.xml), then push the tag `vX`. The [Release workflow](.github/workflows/release.yml) builds the bundle and attaches it to a new GitHub release.
 
 ## What this repo does
 

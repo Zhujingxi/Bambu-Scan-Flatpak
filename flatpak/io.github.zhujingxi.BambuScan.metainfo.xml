@@ -21,7 +21,7 @@
   <developer id="io.github.zhujingxi">
     <name>Bambu Scan Linux Wrapper Contributors</name>
   </developer>
-  <url type="homepage">https://github.com/Zhujingxi/bambus1-flatpack</url>
+  <url type="homepage">https://github.com/Zhujingxi/Bambu-Scan-Flatpak</url>
   <provides>
     <binary>bambu-scan-launcher</binary>
   </provides>

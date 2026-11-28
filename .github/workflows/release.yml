@@ -1,0 +1,55 @@
+# Push a tag like v1.0.0.51 to build the Flatpak bundle and publish it as a GitHub release.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check metainfo lists this version
+        run: |
+          grep -q "<release version=\"${GITHUB_REF_NAME#v}\"" flatpak/io.github.zhujingxi.BambuScan.metainfo.xml \
+            || { echo "Add <release version=\"${GITHUB_REF_NAME#v}\"> to the metainfo first" >&2; exit 1; }
+
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: flatpak/io.github.zhujingxi.BambuScan.yml
+          bundle: io.github.zhujingxi.BambuScan.flatpak
+          artifact-name: bundle
+          cache-key: flatpak-builder-${{ hashFiles('flatpak/io.github.zhujingxi.BambuScan.yml') }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle
+          path: dist
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bundle=$(find dist -name '*.flatpak' -print -quit)
+          sha=$(sha256sum "$bundle" | cut -d' ' -f1)
+          gh release create "$GITHUB_REF_NAME" "$bundle" -R "$GITHUB_REPOSITORY" \
+            --title "Bambu Scan ${GITHUB_REF_NAME#v} wrapper" \
+            --generate-notes \
+            --notes "Install:
+
+              flatpak install --user ./io.github.zhujingxi.BambuScan.flatpak
+
+          See the README for the full steps.
+
+          SHA-256: $sha"
