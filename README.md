@@ -17,8 +17,7 @@ Tested with Bambu Scan `01.00.00.50` and a Bambu S1 over USB 3.0 and Wi-Fi, on a
 | Connecting over USB 3.0 or the scanner's Wi-Fi hotspot, firmware update, live camera | ✅ |
 | Calibration, fusion and meshing (CUDA, TensorRT, OpenCL, Vulkan, NVENC) | ✅ |
 | Bambu Lab account login via browser redirect (`bambu-scan://`) | ✅ |
-| Saving projects to `~/Documents/BambuScan/Projects` | ✅ |
-| Saving to `Desktop` or `Downloads` | ❓ untested |
+| Saving projects to `Documents`, `Desktop` or `Downloads` | ✅ |
 | AMD or Intel GPUs | ❌ not supported |
 
 ## Requirements
@@ -96,7 +95,6 @@ Run `--verify-env` first. Logs are in `~/.var/app/io.github.zhujingxi.BambuScan/
 | The scanner isn't found over USB | Install the [udev rule](#install), then unplug and replug the scanner. |
 | The scanner isn't found over Wi-Fi, or Wi-Fi won't connect | Make sure `nmcli device` doesn't list your Wi-Fi adapter as `unmanaged`, then check `wifi-bridge.log`. |
 | Internet drops while connected to the scanner | This is expected: your Wi-Fi is joined to the scanner's hotspot. Use a wired connection if you need both. |
-| "Unable to retrieve disk information" when saving | Save inside `~/Documents`. |
 
 ### Calibration stuck at 0/12
 
