@@ -1,0 +1,1209 @@
+#!/usr/bin/python3
+"""Bambu Scan Flatpak launcher, prefix manager, and Windows installer importer."""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import pwd
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Callable
+
+APP_ID = "com.bambulab.BambuScan"
+
+XDG_DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local/share"))
+XDG_CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+XDG_STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+XDG_RUNTIME_DIR = (
+    Path(os.environ["XDG_RUNTIME_DIR"]) if os.environ.get("XDG_RUNTIME_DIR") else None
+)
+
+DATA_DIR = XDG_DATA_HOME / "bambuscan"
+APP_DIR = DATA_DIR / "app"
+APP_WORK_DIR = APP_DIR / "Bambu Scan"
+APP_EXE = APP_WORK_DIR / "Bambu Scan.exe"
+STAMP_FILE = DATA_DIR / ".install-stamp.json"
+WINEPREFIX = XDG_DATA_HOME / "wineprefix"
+C_PROGRAM_FILES = WINEPREFIX / "drive_c/Program Files"
+C_APP_WORK_DIR = C_PROGRAM_FILES / "Bambu Scan"
+C_APP_EXE = C_APP_WORK_DIR / "Bambu Scan.exe"
+WIN_APP_EXE = r"C:\Program Files\Bambu Scan\Bambu Scan.exe"
+
+LOG_DIR = XDG_STATE_HOME / "bambuscan"
+LOG_FILE = LOG_DIR / "launcher.log"
+BRIDGE_LOG_FILE = LOG_DIR / "wifi-bridge.log"
+
+NVCACHE_DIR = XDG_CACHE_HOME / "nvcache"
+GLCACHE_DIR = XDG_CACHE_HOME / "glcache"
+
+SEVEN_Z = "/app/bin/7zz" if Path("/app/bin/7zz").is_file() else (shutil.which("7zz") or shutil.which("7z") or "7zz")
+WINE_BIN = "/app/bin/wine" if Path("/app/bin/wine").is_file() else (shutil.which("wine") or "wine")
+WINEBOOT_BIN = "/app/bin/wineboot" if Path("/app/bin/wineboot").is_file() else (shutil.which("wineboot") or "wineboot")
+WINESERVER_BIN = "/app/bin/wineserver" if Path("/app/bin/wineserver").is_file() else (shutil.which("wineserver") or "wineserver")
+
+WIFI_BRIDGE_BIN = Path("/app/bin/bambuscan-wifi-bridge")
+WLANAPI_SRC = Path("/app/lib/bambuscan/win64/wlanapi.dll")
+IPCONFIG_SRC = Path("/app/lib/bambuscan/win64/ipconfig.exe")
+NETFIX_SO = Path("/app/lib/bambuscan/libbambuscan_netfix.so")
+NVIDIA_LIBS_WINE = Path("/app/lib/nvidia-libs/lib/wine")
+NVIDIA_LIBS_BIN = Path("/app/lib/nvidia-libs/bin")
+OCL_VENDORS_DIR = Path("/app/etc/OpenCL/vendors")
+TESTS_DIR = Path("/app/share/bambuscan/tests")
+
+WIFI_STATE_WINPATH = r"C:\users\Public\bambuscan-wifi-bridge.json"
+WIFI_BRIDGE_WINPATH = r"Z:\app\bin\bambuscan-wifi-bridge"
+
+WINEDLLOVERRIDES_RUNTIME = (
+    "nvcuda,nvml,nvoptix,nvcuvid,nvencodeapi64,nvapi64,nvofapi64,"
+    "wlanapi,ipconfig.exe,"
+    "msvcp140,msvcp140_1,msvcp140_2,msvcp140_atomic_wait,msvcp140_codecvt_ids,"
+    "vcruntime140,vcruntime140_1,vcruntime140_threads,vcomp140,concrt140=n,b;"
+    "opencl=b;"
+    "mscoree,mshtml,winemenubuilder.exe=d"
+)
+
+REG_NATIVE_BUILTIN_DLLS = (
+    "nvcuda",
+    "nvml",
+    "nvoptix",
+    "nvcuvid",
+    "nvencodeapi64",
+    "nvapi64",
+    "nvofapi64",
+    "wlanapi",
+    "ipconfig.exe",
+    "msvcp140",
+    "msvcp140_1",
+    "msvcp140_2",
+    "msvcp140_atomic_wait",
+    "msvcp140_codecvt_ids",
+    "vcruntime140",
+    "vcruntime140_1",
+    "vcruntime140_threads",
+    "vcomp140",
+    "concrt140",
+)
+
+VCREDIST_REL_SUFFIX = "Driven/Prerequisites/Visual C++ Redistributable for Visual Studio 2022/VC_redist.x64.exe"
+FTDI_REL_SUFFIX = "Driven/CDM/amd64/ftd2xx64.dll"
+
+
+def log(msg: str) -> None:
+    """Append a timestamped diagnostic message to launcher.log."""
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with LOG_FILE.open("a", encoding="utf-8") as fh:
+            fh.write(f"[{ts}] {msg}\n")
+    except OSError:
+        pass
+
+
+def err(msg: str) -> None:
+    """Log and print an error line to stderr."""
+    log(f"ERROR: {msg}")
+    sys.stderr.write(f"bambu-scan-launcher: {msg}\n")
+
+
+def ensure_dirs() -> None:
+    """Ensure required XDG cache, state, and data directories exist."""
+    for d in (DATA_DIR, LOG_DIR, NVCACHE_DIR, GLCACHE_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+def build_runtime_env(*, include_netfix: bool = True, bootstrap: bool = False) -> dict[str, str]:
+    """Build the environment dictionary for Wine / Bambu Scan execution."""
+    ensure_dirs()
+    env = os.environ.copy()
+    for _qt_leak in (
+        "SNAP",
+        "QT_QPA_PLATFORMTHEME",
+        "QT_STYLE_OVERRIDE",
+        "QT_PLUGIN_PATH",
+        "QML2_IMPORT_PATH",
+    ):
+        env.pop(_qt_leak, None)
+    env["WINEPREFIX"] = str(WINEPREFIX)
+    env["WINEARCH"] = "win64"
+    env["WINEESYNC"] = "1"
+    env["WINEFSYNC"] = "1"
+    env["WINEDEBUG"] = os.environ.get("BAMBUSCAN_WINEDEBUG", "-all")
+    env["CUDA_MODULE_LOADING"] = "LAZY"
+    env["CUDA_CACHE_PATH"] = str(NVCACHE_DIR)
+    env["CUDA_CACHE_MAXSIZE"] = "2147483648"
+    env["__GL_SHADER_DISK_CACHE"] = "1"
+    env["__GL_SHADER_DISK_CACHE_PATH"] = str(GLCACHE_DIR)
+    env["OCL_ICD_VENDORS"] = str(OCL_VENDORS_DIR)
+    env["DXVK_NVAPI_ALLOW_OTHER_DRIVERS"] = "1"
+    env["BAMBUSCAN_WIFI_STATE_FILE"] = WIFI_STATE_WINPATH
+    env["BAMBUSCAN_WIFI_BRIDGE_WINPATH"] = WIFI_BRIDGE_WINPATH
+
+    if NVIDIA_LIBS_WINE.is_dir():
+        env["WINEDLLPATH"] = str(NVIDIA_LIBS_WINE)
+
+    if bootstrap:
+        env["WINEDLLOVERRIDES"] = "mscoree,mshtml,winemenubuilder.exe=d"
+    else:
+        env["WINEDLLOVERRIDES"] = WINEDLLOVERRIDES_RUNTIME
+
+    if include_netfix and NETFIX_SO.is_file():
+        existing = env.get("LD_PRELOAD", "")
+        parts = [p for p in existing.split(":") if p]
+        netfix_str = str(NETFIX_SO)
+        if netfix_str not in parts:
+            parts.insert(0, netfix_str)
+        env["LD_PRELOAD"] = ":".join(parts)
+
+    return env
+
+
+def get_wine_username() -> str:
+    """Resolve the Windows username inside the Wine prefix."""
+    users_dir = WINEPREFIX / "drive_c/users"
+    preferred = os.environ.get("USER") or pwd.getpwuid(os.getuid()).pw_name
+    if (users_dir / preferred).is_dir():
+        return preferred
+    if users_dir.is_dir():
+        for entry in sorted(users_dir.iterdir()):
+            if entry.is_dir() and entry.name not in ("Public", "Default", "Default User", "All Users"):
+                return entry.name
+    return preferred
+
+
+def _files_identical(src: Path, dst: Path) -> bool:
+    """Check whether src and dst exist and have identical contents."""
+    if not dst.is_file():
+        return False
+    if src.stat().st_size != dst.stat().st_size:
+        return False
+    return src.read_bytes() == dst.read_bytes()
+
+
+def _ensure_c_app_symlink() -> None:
+    """Keep the canonical Bambu Scan tree under drive_c with a compat symlink."""
+    if C_APP_WORK_DIR.is_symlink():
+        C_APP_WORK_DIR.unlink()
+
+    if APP_WORK_DIR.exists() and not APP_WORK_DIR.is_symlink():
+        if not C_APP_WORK_DIR.exists():
+            C_PROGRAM_FILES.mkdir(parents=True, exist_ok=True)
+            log(f"Migrating Bambu Scan install to {C_APP_WORK_DIR}")
+            shutil.move(str(APP_WORK_DIR), str(C_APP_WORK_DIR))
+        elif C_APP_EXE.is_file():
+            shutil.rmtree(APP_WORK_DIR, ignore_errors=True)
+        else:
+            shutil.rmtree(C_APP_WORK_DIR, ignore_errors=True)
+            C_PROGRAM_FILES.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(APP_WORK_DIR), str(C_APP_WORK_DIR))
+
+    if C_APP_WORK_DIR.is_dir():
+        APP_DIR.mkdir(parents=True, exist_ok=True)
+        rel_target = os.path.relpath(C_APP_WORK_DIR, APP_DIR)
+        if APP_WORK_DIR.is_symlink():
+            if os.readlink(APP_WORK_DIR) != rel_target:
+                APP_WORK_DIR.unlink()
+                APP_WORK_DIR.symlink_to(rel_target)
+        elif not APP_WORK_DIR.exists():
+            APP_WORK_DIR.symlink_to(rel_target)
+
+
+def expose_machine_identity() -> None:
+    """Give Wine the host identity the app's soft-license activation fingerprints.
+
+    The activation needs three of: CPU name, SMBIOS system UUID, baseboard serial, system disk serial.
+    Wine derives the UUID and board serial from /var/lib/dbus/machine-id, which the sandbox lacks, and
+    the patched mountmgr.sys reads the disk serial from C:\\.windows-disk-serial.
+    """
+    try:
+        dbus_dir = Path("/var/lib/dbus")
+        dbus_dir.mkdir(parents=True, exist_ok=True)
+        if not (dbus_dir / "machine-id").exists():
+            (dbus_dir / "machine-id").symlink_to("/etc/machine-id")
+
+        # shortcut: finds the disk only for plain partitions (no btrfs/LVM/dm-crypt); resolve via slaves/ if needed
+        st_dev = os.stat(WINEPREFIX).st_dev
+        part = Path(f"/sys/dev/block/{os.major(st_dev)}:{os.minor(st_dev)}").resolve()
+        for name in ("device/serial", "device/wwid", "../device/serial", "../device/wwid"):
+            serial_file = part / name
+            if serial_file.is_file():
+                (WINEPREFIX / "drive_c/.windows-disk-serial").write_text(serial_file.read_text().strip() + "\n")
+                break
+    except OSError as exc:
+        log(f"Warning: could not expose machine identity to Wine: {exc}")
+
+
+def sync_bridge_files() -> None:
+    """Install or update wlanapi.dll, ipconfig.exe, and drive_c app layout."""
+    sys32 = WINEPREFIX / "drive_c/windows/system32"
+    sys32.mkdir(parents=True, exist_ok=True)
+    (WINEPREFIX / "drive_c/users/Public").mkdir(parents=True, exist_ok=True)
+    _ensure_c_app_symlink()
+
+    if WLANAPI_SRC.is_file():
+        dst_wlan = sys32 / "wlanapi.dll"
+        if not _files_identical(WLANAPI_SRC, dst_wlan):
+            shutil.copy2(WLANAPI_SRC, dst_wlan)
+            log(f"Installed wlanapi.dll -> {dst_wlan}")
+    else:
+        log(f"Warning: bridge DLL missing at {WLANAPI_SRC}")
+
+    if IPCONFIG_SRC.is_file():
+        dst_ipcfg = sys32 / "ipconfig.exe"
+        bak_ipcfg = sys32 / "ipconfig_wine.exe"
+        if dst_ipcfg.is_file() and not bak_ipcfg.is_file() and not _files_identical(IPCONFIG_SRC, dst_ipcfg):
+            shutil.copy2(dst_ipcfg, bak_ipcfg)
+            log(f"Backed up Wine ipconfig.exe -> {bak_ipcfg}")
+        if not _files_identical(IPCONFIG_SRC, dst_ipcfg):
+            shutil.copy2(IPCONFIG_SRC, dst_ipcfg)
+            log(f"Installed ipconfig.exe -> {dst_ipcfg}")
+    else:
+        log(f"Warning: bridge ipconfig.exe missing at {IPCONFIG_SRC}")
+
+
+def map_documents_drive() -> bool:
+    """Map D: to the host Documents folder; True when D:\\ is that folder.
+
+    Wine exposes Documents as a symlink, which Windows APIs treat as a mount point with no volume
+    information, so the app refuses to create projects there ("Unable to retrieve disk information").
+    """
+    docs = WINEPREFIX / "drive_c/users" / get_wine_username() / "Documents"
+    drive = WINEPREFIX / "dosdevices/d:"
+    if not docs.is_symlink():
+        return False
+    try:
+        if not drive.is_symlink() and not drive.exists():
+            drive.symlink_to(docs.resolve())
+        return drive.resolve() == docs.resolve()
+    except OSError as exc:
+        log(f"Warning: could not map D: to the Documents folder: {exc}")
+        return False
+
+
+def apply_wine_registry_config(env: dict[str, str]) -> None:
+    """Apply Windows 10 version, DLL overrides, and crash-dialog suppression."""
+    lines = [
+        "Windows Registry Editor Version 5.00",
+        "",
+        r"[HKEY_CURRENT_USER\Software\Wine]",
+        '"Version"="win10"',
+        "",
+        r"[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion]",
+        '"CurrentVersion"="10.0"',
+        '"CurrentBuild"="19045"',
+        '"CurrentBuildNumber"="19045"',
+        '"CurrentMajorVersionNumber"=dword:0000000a',
+        '"CurrentMinorVersionNumber"=dword:00000000',
+        '"ProductName"="Microsoft Windows 10 Pro"',
+        "",
+        r"[HKEY_CURRENT_USER\Software\Wine\WineDbg]",
+        '"ShowCrashDialog"=dword:00000000',
+        "",
+        r"[HKEY_CURRENT_USER\Software\Wine\DllOverrides]",
+    ]
+    for dll in REG_NATIVE_BUILTIN_DLLS:
+        lines.append(f'"{dll}"="native,builtin"')
+    lines.extend(
+        [
+            '"opencl"="builtin"',
+            '"*opencl"="builtin"',
+            '"winemenubuilder.exe"=""',
+            "",
+        ]
+    )
+
+    if map_documents_drive():
+        lines.extend(
+            [
+                r"[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders]",
+                r'"Personal"="D:\\"',
+                "",
+            ]
+        )
+
+    reg_path = DATA_DIR / f".bambuscan-{os.getpid()}.reg"
+    try:
+        reg_path.write_text("\r\n".join(lines), encoding="utf-8")
+        res = subprocess.run(
+            [WINE_BIN, "regedit", "/S", str(reg_path)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(f"wine regedit failed ({res.returncode}): {res.stderr.strip()}")
+        subprocess.run([WINESERVER_BIN, "-w"], env=env, check=False)
+    finally:
+        reg_path.unlink(missing_ok=True)
+
+
+def ensure_prefix_initialized(*, force_reg: bool = False) -> None:
+    """Initialize 64-bit Wine prefix and sync bridge DLLs if needed."""
+    ensure_dirs()
+    WINEPREFIX.mkdir(parents=True, exist_ok=True)
+    fresh = not (WINEPREFIX / "system.reg").is_file()
+    boot_env = build_runtime_env(include_netfix=False, bootstrap=True)
+
+    if fresh:
+        log(f"Initializing fresh 64-bit Wine prefix at {WINEPREFIX}")
+        res = subprocess.run(
+            [WINEBOOT_BIN, "-u"],
+            env=boot_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(f"wineboot -u failed ({res.returncode}): {res.stderr.strip()}")
+        subprocess.run([WINESERVER_BIN, "-w"], env=boot_env, check=False)
+
+    (WINEPREFIX / "drive_c/users/Public").mkdir(parents=True, exist_ok=True)
+    sync_bridge_files()
+    expose_machine_identity()
+
+    config_marker = WINEPREFIX / ".bambuscan-configured"
+    if fresh or force_reg or not config_marker.is_file():
+        log("Applying Windows 10 & DLL override registry settings")
+        apply_wine_registry_config(boot_env)
+        config_marker.write_text("configured\n", encoding="utf-8")
+
+
+def list_installer_entries(installer_exe: Path) -> list[str]:
+    """List archive entries in a Bambu Scan Windows installer using 7zz -slt."""
+    res = subprocess.run(
+        [SEVEN_Z, "l", "-slt", str(installer_exe)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(f"7zz could not read {installer_exe}: {res.stderr.strip() or res.stdout.strip()}")
+
+    entries: list[str] = []
+    # Skip the outer archive's own "Path = <installer_exe>" header line (first match).
+    skipped_archive_header = False
+    for line in res.stdout.splitlines():
+        if line.startswith("Path = "):
+            if not skipped_archive_header:
+                skipped_archive_header = True
+                continue
+            name = line[len("Path = ") :].replace("\\", "/")
+            if name and name != "[0]":
+                entries.append(name)
+    return entries
+
+
+def validate_installer(installer_exe: Path) -> tuple[bool, list[str], str]:
+    """Validate that installer_exe exists and contains Bambu Scan/Bambu Scan.exe."""
+    if not installer_exe.is_file():
+        return False, [], f"File not found: {installer_exe}"
+    try:
+        entries = list_installer_entries(installer_exe)
+    except Exception as exc:
+        return False, [], str(exc)
+
+    if "Bambu Scan/Bambu Scan.exe" not in entries:
+        return (
+            False,
+            entries,
+            "Archive does not contain 'Bambu Scan/Bambu Scan.exe'.",
+        )
+    return True, entries, ""
+
+
+def _find_entry_by_suffix(entries: list[str], suffix: str) -> str:
+    """Find an exact archive entry path matching suffix (case-sensitive, then insensitive)."""
+    for e in entries:
+        if e.endswith(suffix):
+            return e
+    low = suffix.lower()
+    for e in entries:
+        if e.lower().endswith(low):
+            return e
+    raise RuntimeError(f"Missing expected installer payload matching '{suffix}'")
+
+
+def _run_7zz(args: list[str], desc: str) -> None:
+    """Run 7zz and raise a descriptive error on failure."""
+    res = subprocess.run(
+        [SEVEN_Z, *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        detail = res.stderr.strip() or res.stdout.strip()
+        raise RuntimeError(f"{desc} failed (exit {res.returncode}): {detail}")
+
+
+def _extract_vcredist_dlls(
+    installer_exe: Path,
+    vc_entry: str,
+    staging_vc: Path,
+    system32: Path,
+) -> list[str]:
+    """Carve cab_1.cab from VC_redist.x64.exe and extract VC++ 2022 amd64 DLLs into system32."""
+    staging_vc.mkdir(parents=True, exist_ok=True)
+    _run_7zz(
+        ["e", "-y", f"-o{staging_vc}", str(installer_exe), vc_entry],
+        "Extracting VC_redist.x64.exe",
+    )
+
+    vc_exe = staging_vc / Path(vc_entry).name
+    if not vc_exe.is_file():
+        matches = list(staging_vc.glob("*.exe"))
+        if not matches:
+            raise RuntimeError("VC_redist.x64.exe not found after extraction")
+        vc_exe = matches[0]
+
+    data = vc_exe.read_bytes()
+    sig = b"MSCF\x00\x00\x00\x00"
+    offsets: list[int] = []
+    pos = 0
+    while True:
+        idx = data.find(sig, pos)
+        if idx < 0:
+            break
+        offsets.append(idx)
+        pos = idx + 1
+
+    if len(offsets) < 2:
+        raise RuntimeError(f"Expected >= 2 MSCF cabinets inside VC_redist.x64.exe, found {len(offsets)}")
+
+    cab_off = offsets[1]
+    cb_cab = struct.unpack_from("<I", data, cab_off + 8)[0]
+    if cb_cab <= 0 or cab_off + cb_cab > len(data):
+        cab_bytes = data[cab_off:]
+    else:
+        cab_bytes = data[cab_off : cab_off + cb_cab]
+
+    cab_path = staging_vc / "cab_1.cab"
+    cab_path.write_bytes(cab_bytes)
+
+    cab_out = staging_vc / "cab_out"
+    a4_out = staging_vc / "a4_out"
+    cab_out.mkdir(parents=True, exist_ok=True)
+    a4_out.mkdir(parents=True, exist_ok=True)
+
+    _run_7zz(["e", "-y", f"-o{cab_out}", str(cab_path), "a4"], "Extracting a4 from cab_1.cab")
+    a4_file = cab_out / "a4"
+    if not a4_file.is_file():
+        raise RuntimeError("Payload 'a4' missing inside cab_1.cab")
+
+    _run_7zz(["x", "-y", f"-o{a4_out}", str(a4_file)], "Extracting VC++ DLLs from a4")
+
+    installed_dlls: list[str] = []
+    for src in sorted(a4_out.rglob("*.dll_amd64")):
+        dst_name = src.name[: -len("_amd64")]
+        shutil.copy2(src, system32 / dst_name)
+        installed_dlls.append(dst_name)
+
+    if not installed_dlls:
+        raise RuntimeError("No *.dll_amd64 runtime DLLs extracted from VC_redist a4 payload")
+    return installed_dlls
+
+
+def install_from_exe(
+    installer_exe: Path,
+    progress_cb: Callable[[str], None] | None = None,
+) -> dict[str, object]:
+    """Validate and install Bambu Scan from the official Windows installer .exe."""
+    def status(msg: str) -> None:
+        log(msg)
+        if progress_cb is not None:
+            progress_cb(msg)
+
+    installer_exe = installer_exe.expanduser().resolve()
+    status("Validating Bambu Scan installer...")
+    ok, entries, reason = validate_installer(installer_exe)
+    if not ok:
+        raise RuntimeError(reason)
+
+    vc_entry = _find_entry_by_suffix(entries, VCREDIST_REL_SUFFIX)
+    ftdi_entry = _find_entry_by_suffix(entries, FTDI_REL_SUFFIX)
+
+    status("Initializing 64-bit Wine prefix...")
+    ensure_prefix_initialized(force_reg=True)
+
+    wine_user = get_wine_username()
+    # The installer runs in the all-users context, so its $APPDATA is C:\ProgramData; the app looks for firmware there.
+    appdata_bambu = WINEPREFIX / "drive_c/ProgramData/BambuScan"
+    system32 = WINEPREFIX / "drive_c/windows/system32"
+
+    staging = DATA_DIR / f".staging-{os.getpid()}"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True, exist_ok=True)
+
+    try:
+        status("Extracting Bambu Scan application files...")
+        staging_app = staging / "app"
+        staging_app.mkdir(parents=True, exist_ok=True)
+        _run_7zz(
+            ["x", "-y", f"-o{staging_app}", str(installer_exe), "Bambu Scan/*"],
+            "Extracting Bambu Scan/*",
+        )
+        extracted_app = staging_app / "Bambu Scan"
+        if not (extracted_app / "Bambu Scan.exe").is_file():
+            raise RuntimeError("Bambu Scan/Bambu Scan.exe missing after extraction")
+
+        C_PROGRAM_FILES.mkdir(parents=True, exist_ok=True)
+        old_backup = C_PROGRAM_FILES / f".old-c-app-{os.getpid()}"
+        if C_APP_WORK_DIR.exists() or C_APP_WORK_DIR.is_symlink():
+            shutil.move(str(C_APP_WORK_DIR), str(old_backup))
+        shutil.move(str(extracted_app), str(C_APP_WORK_DIR))
+        if old_backup.exists():
+            shutil.rmtree(old_backup, ignore_errors=True)
+        if APP_WORK_DIR.exists() and not APP_WORK_DIR.is_symlink():
+            shutil.rmtree(APP_WORK_DIR, ignore_errors=True)
+        _ensure_c_app_symlink()
+
+        if any(e.startswith("$APPDATA/BambuScan/") for e in entries):
+            status("Extracting firmware & AppData resources...")
+            staging_appdata = staging / "appdata"
+            staging_appdata.mkdir(parents=True, exist_ok=True)
+            _run_7zz(
+                ["x", "-y", f"-o{staging_appdata}", str(installer_exe), "$APPDATA/BambuScan/*"],
+                "Extracting $APPDATA/BambuScan/*",
+            )
+            extracted_appdata = staging_appdata / "$APPDATA/BambuScan"
+            if extracted_appdata.is_dir():
+                appdata_bambu.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(extracted_appdata, appdata_bambu, dirs_exist_ok=True)
+
+        status("Extracting Visual C++ 2022 runtime libraries...")
+        vcredist_dlls = _extract_vcredist_dlls(
+            installer_exe,
+            vc_entry,
+            staging / "vc",
+            system32,
+        )
+
+        status("Extracting FTDI D2XX library (ftd2xx64.dll)...")
+        staging_ftdi = staging / "ftdi"
+        staging_ftdi.mkdir(parents=True, exist_ok=True)
+        _run_7zz(
+            ["e", "-y", f"-o{staging_ftdi}", str(installer_exe), ftdi_entry],
+            "Extracting ftd2xx64.dll",
+        )
+        ftdi_src = staging_ftdi / "ftd2xx64.dll"
+        if not ftdi_src.is_file():
+            raise RuntimeError("ftd2xx64.dll not found after extraction")
+        shutil.copy2(ftdi_src, system32 / "ftd2xx64.dll")
+
+        status("Configuring Wine bridges and GPU overrides...")
+        sync_bridge_files()
+        apply_wine_registry_config(build_runtime_env(include_netfix=False, bootstrap=True))
+
+        wine_ver_res = subprocess.run(
+            [WINE_BIN, "--version"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        wine_ver = wine_ver_res.stdout.strip() or "unknown"
+
+        stamp = {
+            "app_id": APP_ID,
+            "installer_name": installer_exe.name,
+            "installer_size": installer_exe.stat().st_size,
+            "installed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "wine_version": wine_ver,
+            "wine_user": wine_user,
+            "vcredist_dlls": vcredist_dlls,
+            "app_exe": str(APP_EXE),
+        }
+        STAMP_FILE.write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
+        status("Bambu Scan installation complete.")
+        return stamp
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def is_installed() -> bool:
+    """Return True when Bambu Scan.exe and install stamp are present."""
+    return (C_APP_EXE.is_file() or APP_EXE.is_file()) and STAMP_FILE.is_file()
+
+
+def _has_gui() -> bool:
+    """Return True if zenity and an X11/Wayland display are available."""
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    return shutil.which("zenity") is not None
+
+
+def _zenity_error(title: str, text: str) -> None:
+    if _has_gui():
+        subprocess.run(
+            ["zenity", "--error", f"--title={title}", f"--text={text}", "--width=460"],
+            check=False,
+        )
+    else:
+        err(text)
+
+
+def run_gui_installer() -> bool:
+    """Prompt user via Zenity for the Windows installer .exe and run installation."""
+    if not _has_gui():
+        err(
+            "Bambu Scan is not installed and no GUI display/zenity is available.\n"
+            "Run: bambu-scan-launcher --install-installer /path/to/Bambu_Scan_*_win64.exe"
+        )
+        return False
+
+    welcome = subprocess.run(
+        [
+            "zenity",
+            "--question",
+            "--title=Bambu Scan Setup",
+            "--ok-label=Select Installer...",
+            "--cancel-label=Cancel",
+            "--width=480",
+            "--text="
+            "Bambu Scan requires the official Windows installer (.exe) to extract "
+            "the application files, firmware packages, and Visual C++ runtime.\n\n"
+            "Click 'Select Installer...' to choose Bambu_Scan_*_win64.exe.",
+        ],
+        check=False,
+    )
+    if welcome.returncode != 0:
+        return False
+
+    downloads_dir = Path.home() / "Downloads"
+    start_dir = str(downloads_dir if downloads_dir.is_dir() else Path.home()) + "/"
+
+    chosen_exe: Path | None = None
+    while True:
+        picker = subprocess.run(
+            [
+                "zenity",
+                "--file-selection",
+                "--title=Select Bambu Scan Windows Installer (.exe)",
+                f"--filename={start_dir}",
+                "--file-filter=Windows Installer (*.exe) | *.exe *.EXE",
+                "--file-filter=All files | *",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        if picker.returncode != 0:
+            return False
+
+        candidate = Path(picker.stdout.strip())
+        ok, _, reason = validate_installer(candidate)
+        if ok:
+            chosen_exe = candidate
+            break
+
+        retry = subprocess.run(
+            [
+                "zenity",
+                "--question",
+                "--title=Invalid Bambu Scan Installer",
+                "--ok-label=Choose Another File",
+                "--cancel-label=Cancel",
+                "--width=480",
+                f"--text=The selected file is not a valid Bambu Scan Windows installer:\n{candidate}\n\n({reason})",
+            ],
+            check=False,
+        )
+        if retry.returncode != 0:
+            return False
+
+    assert chosen_exe is not None
+
+    progress = subprocess.Popen(
+        [
+            "zenity",
+            "--progress",
+            "--title=Installing Bambu Scan",
+            "--text=Preparing installation...",
+            "--pulsate",
+            "--auto-close",
+            "--no-cancel",
+            "--width=460",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+
+    install_error: list[BaseException] = []
+
+    def update_progress(status_msg: str) -> None:
+        if progress.stdin and not progress.stdin.closed:
+            try:
+                progress.stdin.write(f"# {status_msg}\n")
+                progress.stdin.flush()
+            except BrokenPipeError:
+                pass
+
+    def worker() -> None:
+        try:
+            install_from_exe(chosen_exe, progress_cb=update_progress)
+            update_progress("Installation complete.")
+            if progress.stdin and not progress.stdin.closed:
+                progress.stdin.write("100\n")
+                progress.stdin.flush()
+        except BaseException as exc:
+            install_error.append(exc)
+        finally:
+            if progress.stdin and not progress.stdin.closed:
+                try:
+                    progress.stdin.close()
+                except OSError:
+                    pass
+
+    t = threading.Thread(target=worker, daemon=True)
+    t.start()
+    t.join()
+
+    if install_error:
+        if progress.poll() is None:
+            progress.terminate()
+            try:
+                progress.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                progress.kill()
+        _zenity_error(
+            "Bambu Scan Installation Failed",
+            f"Installation failed:\n{install_error[0]}\n\nSee log: {LOG_FILE}",
+        )
+        return False
+
+    progress.wait()
+    return True
+
+
+def _is_wifi_bridge_running() -> bool:
+    """Check /proc for an active bambuscan-wifi-bridge process."""
+    proc_root = Path("/proc")
+    if not proc_root.is_dir():
+        return False
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            cmdline = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if b"bambuscan-wifi-bridge" in cmdline:
+            return True
+    return False
+
+
+class WifiBridgeManager:
+    """Start bambuscan-wifi-bridge for this session if not already running."""
+
+    def __init__(self) -> None:
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._state_file = WINEPREFIX / "drive_c/users/Public/bambuscan-wifi-bridge.json"
+        self._log_fh = None
+
+    def __enter__(self) -> "WifiBridgeManager":
+        ensure_dirs()
+        self._state_file.parent.mkdir(parents=True, exist_ok=True)
+
+        if not WIFI_BRIDGE_BIN.is_file():
+            log(f"Wifi bridge binary not present at {WIFI_BRIDGE_BIN}; skipping startup")
+            return self
+
+        if _is_wifi_bridge_running():
+            log("bambuscan-wifi-bridge already running; reusing existing daemon")
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline and not (self._state_file.is_file() and self._state_file.stat().st_size > 0):
+                time.sleep(0.05)
+            return self
+
+        self._state_file.unlink(missing_ok=True)
+        self._log_fh = BRIDGE_LOG_FILE.open("ab")
+        log(f"Starting {WIFI_BRIDGE_BIN} --state-file {self._state_file}")
+        self._proc = subprocess.Popen(
+            [str(WIFI_BRIDGE_BIN), "--state-file", str(self._state_file)],
+            stdout=self._log_fh,
+            stderr=self._log_fh,
+            start_new_session=True,
+        )
+
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            if self._proc.poll() is not None:
+                log(f"bambuscan-wifi-bridge exited early with code {self._proc.returncode}")
+                break
+            if self._state_file.is_file() and self._state_file.stat().st_size > 0:
+                log("bambuscan-wifi-bridge state JSON ready")
+                break
+            time.sleep(0.05)
+        else:
+            log("Warning: timed out waiting 2s for bambuscan-wifi-bridge state JSON")
+
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            log(f"Stopping bambuscan-wifi-bridge (pid={self._proc.pid})")
+            self._proc.terminate()
+            try:
+                self._proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                self._proc.kill()
+                self._proc.wait(timeout=1.0)
+            self._state_file.unlink(missing_ok=True)
+        if self._log_fh is not None:
+            try:
+                self._log_fh.close()
+            except OSError:
+                pass
+
+
+def _shutdown_wineserver(env: dict[str, str], wait_sec: float = 4.0) -> None:
+    """Wait briefly for wineserver to flush registry and exit, then force-stop if needed."""
+    try:
+        subprocess.run([WINESERVER_BIN, "-w"], env=env, timeout=wait_sec, check=False)
+    except subprocess.TimeoutExpired:
+        log(f"wineserver still active after {wait_sec}s; sending wineserver -k")
+        subprocess.run([WINESERVER_BIN, "-k"], env=env, timeout=3.0, check=False)
+
+
+def _is_elf_binary(path: Path) -> bool:
+    """Return True if path is a Linux ELF binary."""
+    if not path.is_file():
+        return False
+    try:
+        with path.open("rb") as fh:
+            return fh.read(4) == b"\x7fELF"
+    except OSError:
+        return False
+
+
+def resolve_executable(target: str) -> tuple[str, bool]:
+    """Resolve an exe name or path for --run-exe. Returns (resolved_path, is_native_elf)."""
+    p = Path(target)
+    if p.exists() and p.is_file():
+        return str(p.resolve()), _is_elf_binary(p)
+
+    # Windows drive path like C:\... or Z:\...
+    if len(target) >= 3 and target[1:3] in (":\\", ":/"):
+        return target, False
+
+    search_dirs = [
+        TESTS_DIR,
+        NVIDIA_LIBS_BIN,
+        C_APP_WORK_DIR,
+        APP_WORK_DIR,
+        WINEPREFIX / "drive_c/windows/system32",
+    ]
+    candidates = [target] if target.lower().endswith(".exe") else [target, f"{target}.exe"]
+    for directory in search_dirs:
+        if not directory.is_dir():
+            continue
+        for cand in candidates:
+            candidate_path = directory / cand
+            if candidate_path.is_file():
+                return str(candidate_path), _is_elf_binary(candidate_path)
+
+    return target, False
+
+
+def cmd_run_exe(target: str, extra_args: list[str]) -> int:
+    """Run a Windows executable (or native test ELF) inside the Bambu Scan runtime."""
+    ensure_prefix_initialized()
+    resolved, is_elf = resolve_executable(target)
+    env = build_runtime_env(include_netfix=True, bootstrap=False)
+
+    with WifiBridgeManager():
+        if is_elf:
+            cmd = [resolved, *extra_args]
+            log(f"Executing native binary: {cmd}")
+            res = subprocess.run(cmd, env=env, check=False)
+            return res.returncode
+
+        cwd = str(
+            C_APP_WORK_DIR
+            if C_APP_WORK_DIR.is_dir()
+            else (APP_WORK_DIR if APP_WORK_DIR.is_dir() else Path.cwd())
+        )
+        cmd = [WINE_BIN, resolved, *extra_args]
+        log(f"Executing via Wine (cwd={cwd}): {cmd}")
+        try:
+            res = subprocess.run(cmd, env=env, cwd=cwd, check=False)
+            return res.returncode
+        finally:
+            _shutdown_wineserver(env)
+
+
+def cmd_launch_app(app_args: list[str]) -> int:
+    """Launch Bambu Scan.exe, running the GUI setup wizard first if not installed."""
+    if not is_installed():
+        if not run_gui_installer():
+            return 1
+
+    ensure_prefix_initialized()
+    if not C_APP_EXE.is_file():
+        _zenity_error("Bambu Scan Missing", f"Executable not found:\n{C_APP_EXE}")
+        return 1
+
+    env = build_runtime_env(include_netfix=True, bootstrap=False)
+    with WifiBridgeManager():
+        cmd = [WINE_BIN, WIN_APP_EXE, *app_args]
+        log(f"Launching Bambu Scan (cwd={C_APP_WORK_DIR}): {cmd}")
+        try:
+            res = subprocess.run(cmd, env=env, cwd=str(C_APP_WORK_DIR), check=False)
+            return res.returncode
+        finally:
+            _shutdown_wineserver(env)
+
+
+def cmd_shell(shell_args: list[str]) -> int:
+    """Start an interactive bash shell with the full Bambu Scan environment."""
+    ensure_prefix_initialized()
+    env = build_runtime_env(include_netfix=True, bootstrap=False)
+    cwd = str(
+        C_APP_WORK_DIR
+        if C_APP_WORK_DIR.is_dir()
+        else (APP_WORK_DIR if APP_WORK_DIR.is_dir() else Path.cwd())
+    )
+    shell_bin = shutil.which("bash") or os.environ.get("SHELL") or "/bin/sh"
+    with WifiBridgeManager():
+        cmd = [shell_bin, *shell_args] if shell_args else [shell_bin, "-i"]
+        res = subprocess.run(cmd, env=env, cwd=cwd, check=False)
+        return res.returncode
+
+
+def _find_shared_lib(soname: str) -> str | None:
+    """Search standard Flatpak and GL library directories for a shared library."""
+    search_roots = [
+        Path("/usr/lib/x86_64-linux-gnu"),
+        Path("/app/lib"),
+    ]
+    gl_dir = Path("/usr/lib/x86_64-linux-gnu/GL")
+    if gl_dir.is_dir():
+        for sub in sorted(gl_dir.iterdir()):
+            lib_sub = sub / "lib"
+            if lib_sub.is_dir():
+                search_roots.append(lib_sub)
+
+    for root in search_roots:
+        cand = root / soname
+        if cand.exists():
+            return str(cand)
+    return None
+
+
+def cmd_verify_env() -> int:
+    """Print resolved Wine, CUDA, OpenCL, Vulkan, wifi-bridge, and netfix status."""
+    env = build_runtime_env(include_netfix=True, bootstrap=False)
+    critical_ok = True
+
+    def line(tag: str, label: str, detail: str) -> None:
+        print(f"[{tag:<7}] {label}: {detail}")
+
+    print("=== Bambu Scan Flatpak Environment Verification ===")
+    print(f"APP_ID           : {APP_ID}")
+    print(f"DATA_DIR         : {DATA_DIR}")
+    print(f"WINEPREFIX       : {WINEPREFIX} (exists={WINEPREFIX.is_dir()})")
+    print(f"WINEDLLPATH      : {env.get('WINEDLLPATH', '(unset)')}")
+    print(f"WINEDLLOVERRIDES : {env.get('WINEDLLOVERRIDES', '(unset)')}")
+    print(f"OCL_ICD_VENDORS  : {env.get('OCL_ICD_VENDORS', '(unset)')}")
+
+    wine_res = subprocess.run(
+        [WINE_BIN, "--version"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if wine_res.returncode == 0:
+        line("OK", "Wine", f"{WINE_BIN} ({wine_res.stdout.strip()})")
+    else:
+        line("MISSING", "Wine", f"{WINE_BIN} unavailable")
+        critical_ok = False
+
+    if Path(SEVEN_Z).is_file() or shutil.which(SEVEN_Z):
+        line("OK", "7-Zip", SEVEN_Z)
+    else:
+        line("MISSING", "7-Zip", SEVEN_Z)
+        critical_ok = False
+
+    # NVIDIA Wine fakedlls
+    expected_nv_dlls = [
+        "nvcuda.dll",
+        "nvml.dll",
+        "nvoptix.dll",
+        "nvcuvid.dll",
+        "nvencodeapi64.dll",
+        "nvapi64.dll",
+    ]
+    x64_win = NVIDIA_LIBS_WINE / "x86_64-windows"
+    x64_unix = NVIDIA_LIBS_WINE / "x86_64-unix"
+    missing_nv = [d for d in expected_nv_dlls if not (x64_win / d).is_file()]
+    if not missing_nv and (x64_unix / "nvcuda.dll.so").is_file():
+        line("OK", "nvidia-libs", f"{NVIDIA_LIBS_WINE} (all expected DLLs + nvcuda.dll.so)")
+    else:
+        line("MISSING", "nvidia-libs", f"missing in {NVIDIA_LIBS_WINE}: {missing_nv or ['nvcuda.dll.so']}")
+        critical_ok = False
+
+    # Host NVIDIA CUDA driver lib
+    libcuda = _find_shared_lib("libcuda.so.1")
+    if libcuda:
+        line("OK", "CUDA Driver", libcuda)
+    else:
+        line("WARN", "CUDA Driver", "libcuda.so.1 not found in Flatpak GL runtime")
+
+    # OpenCL ICD & loader
+    icd_file = OCL_VENDORS_DIR / "nvidia.icd"
+    libopencl = _find_shared_lib("libOpenCL.so.1")
+    libnv_ocl = _find_shared_lib("libnvidia-opencl.so.1")
+    if icd_file.is_file() and libopencl:
+        icd_content = icd_file.read_text(encoding="utf-8").strip()
+        tag = "OK" if libnv_ocl else "WARN"
+        line(tag, "OpenCL", f"icd={icd_file} ({icd_content}), loader={libopencl}, nvidia-ocl={libnv_ocl or 'not mounted'}")
+    else:
+        line("MISSING", "OpenCL", f"icd={icd_file.is_file()}, loader={libopencl}")
+        critical_ok = False
+
+    # Vulkan ICDs
+    vk_dirs = [
+        Path("/usr/lib/x86_64-linux-gnu/GL/vulkan/icd.d"),
+        Path("/etc/vulkan/icd.d"),
+        Path("/usr/share/vulkan/icd.d"),
+    ]
+    vk_icds = [str(p) for d in vk_dirs if d.is_dir() for p in sorted(d.glob("*.json"))]
+    if vk_icds:
+        line("OK", "Vulkan ICDs", ", ".join(vk_icds))
+    else:
+        line("WARN", "Vulkan ICDs", "no Vulkan ICD json files found")
+
+    # Bridges
+    sys32 = WINEPREFIX / "drive_c/windows/system32"
+    if WIFI_BRIDGE_BIN.is_file():
+        line("OK", "Wi-Fi Bridge", str(WIFI_BRIDGE_BIN))
+    else:
+        line("MISSING", "Wi-Fi Bridge", str(WIFI_BRIDGE_BIN))
+
+    if WLANAPI_SRC.is_file():
+        in_prefix = (sys32 / "wlanapi.dll").is_file()
+        line("OK", "wlanapi.dll", f"{WLANAPI_SRC} (in prefix system32={in_prefix})")
+    else:
+        line("MISSING", "wlanapi.dll", str(WLANAPI_SRC))
+
+    if IPCONFIG_SRC.is_file():
+        in_prefix = (sys32 / "ipconfig.exe").is_file()
+        line("OK", "ipconfig.exe", f"{IPCONFIG_SRC} (in prefix system32={in_prefix})")
+    else:
+        line("MISSING", "ipconfig.exe", str(IPCONFIG_SRC))
+
+    if NETFIX_SO.is_file():
+        line("OK", "netfix preload", str(NETFIX_SO))
+    else:
+        line("MISSING", "netfix preload", str(NETFIX_SO))
+
+    # Tests
+    if TESTS_DIR.is_dir():
+        tests = sorted(p.name for p in TESTS_DIR.iterdir() if p.is_file())
+        line("OK", "Tests", f"{TESTS_DIR}: {', '.join(tests) if tests else '(none)'}")
+    else:
+        line("INFO", "Tests", f"{TESTS_DIR} not present")
+
+    # Bambu Scan app install status
+    if is_installed():
+        try:
+            stamp = json.loads(STAMP_FILE.read_text(encoding="utf-8"))
+            line(
+                "OK",
+                "Bambu Scan App",
+                f"installed ({stamp.get('installer_name')}, wine={stamp.get('wine_version')})",
+            )
+        except Exception:
+            line("OK", "Bambu Scan App", str(APP_EXE))
+    else:
+        line("INFO", "Bambu Scan App", "not yet imported (run launcher or --install-installer <exe>)")
+
+    return 0 if critical_ok else 1
+
+
+def print_help() -> None:
+    """Print CLI usage information."""
+    print(
+        "Usage: bambu-scan-launcher [OPTION | URL/FILE...]\n"
+        "\n"
+        "Options:\n"
+        "  (no args / URI)                Launch Bambu Scan (or setup wizard on first run)\n"
+        "  --install-installer <exe>      Non-interactively import Windows installer .exe\n"
+        "  --reinstall                    Re-open GUI installer wizard and re-import\n"
+        "  --run-exe <exe> [args...]      Run a Windows .exe or test binary in runtime env\n"
+        "  --verify-env                   Print Wine, CUDA, OpenCL, Vulkan, and bridge status\n"
+        "  --shell [bash-args...]         Open interactive shell in Bambu Scan runtime env\n"
+        "  -h, --help                     Show this help message\n"
+    )
+
+
+def main(argv: list[str]) -> int:
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+
+    if not argv:
+        return cmd_launch_app([])
+
+    first = argv[0]
+    if first in ("-h", "--help"):
+        print_help()
+        return 0
+
+    if first == "--verify-env":
+        return cmd_verify_env()
+
+    if first == "--shell":
+        return cmd_shell(argv[1:])
+
+    if first == "--install-installer":
+        if len(argv) < 2:
+            err("--install-installer requires a path to the Windows installer .exe")
+            return 2
+        try:
+            stamp = install_from_exe(Path(argv[1]))
+            print(f"Installed Bambu Scan from {stamp['installer_name']} into {APP_DIR}")
+            return 0
+        except Exception as exc:
+            err(str(exc))
+            return 1
+
+    if first == "--reinstall":
+        if len(argv) >= 3 and argv[1] == "--install-installer":
+            try:
+                stamp = install_from_exe(Path(argv[2]))
+                print(f"Reinstalled Bambu Scan from {stamp['installer_name']} into {APP_DIR}")
+                return 0
+            except Exception as exc:
+                err(str(exc))
+                return 1
+        if not run_gui_installer():
+            return 1
+        return cmd_launch_app([])
+
+    if first == "--run-exe":
+        if len(argv) < 2:
+            err("--run-exe requires an executable path or name")
+            return 2
+        return cmd_run_exe(argv[1], argv[2:])
+
+    return cmd_launch_app(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,149 @@
+app-id: com.bambulab.BambuScan
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.mingw-w64
+base: org.winehq.Wine
+base-version: stable-26.08
+command: bambu-scan-launcher
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=x11
+  - --socket=pulseaudio
+  - --device=all
+  - --allow=multiarch
+  - --system-talk-name=org.freedesktop.NetworkManager
+  - --talk-name=org.freedesktop.Notifications
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+  - --filesystem=xdg-desktop
+
+build-options:
+  append-path: /usr/lib/sdk/mingw-w64/bin
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/doc
+  - /share/gtk-doc
+  - /share/man
+  - '*.la'
+
+modules:
+  - name: nvidia-libs
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib/nvidia-libs/lib/wine /app/lib/nvidia-libs/bin /app/lib/nvidia-libs/layer
+      - cp -a lib/wine/. /app/lib/nvidia-libs/lib/wine/
+      - cp -a bin/. /app/lib/nvidia-libs/bin/
+      - cp -a layer/. /app/lib/nvidia-libs/layer/
+      - install -Dm644 version /app/lib/nvidia-libs/version
+      - install -Dm644 README.md /app/lib/nvidia-libs/README.md
+    sources:
+      - type: archive
+        url: https://github.com/SveSop/nvidia-libs/releases/download/v1.0.5/nvidia-libs-v1.0.5-fakedll.tar.xz
+        sha256: f1c4da7fe5162fca5e8c95db788da0767e77ca67374f5c2ebae9929c41ae62b2
+        strip-components: 1
+
+  # Must match the base app's Wine version: only mountmgr.sys is replaced, its unix half stays stock.
+  - name: wine-mountmgr
+    only-arches:
+      - x86_64
+    buildsystem: simple
+    build-commands:
+      - mkdir build
+      - cd build && ../configure --enable-archs=x86_64 --disable-tests --without-x --without-freetype --without-wayland
+      - make -C build -j$FLATPAK_BUILDER_N_JOBS dlls/mountmgr.sys/x86_64-windows/mountmgr.sys
+      # Wine searches its own DLL directory before WINEDLLPATH, so the stock file has to be replaced in place.
+      - install -m644 build/dlls/mountmgr.sys/x86_64-windows/mountmgr.sys /app/lib/wine/x86_64-windows/mountmgr.sys
+    sources:
+      - type: archive
+        url: https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz
+        sha256: c07a6857933c1fc60dff5448d79f39c92481c1e9db5aa628db9d0358446e0701
+      - type: patch
+        path: ../bridges/wine/mountmgr-disk-serial.patch
+
+  - name: bambuscan-bridges
+    only-arches:
+      - x86_64
+    buildsystem: simple
+    build-commands:
+      - |
+        set -euo pipefail
+        for d in bridges/wlanapi bridges/netfix bridges/ipconfig; do
+          if [ -f "$d/Makefile" ]; then
+            if grep -qE '^\s*PREFIX\b|\$\(PREFIX\)' "$d/Makefile"; then
+              make -C "$d" PREFIX=/app
+              make -C "$d" PREFIX=/app install
+            else
+              make -C "$d" DESTDIR=/app
+              make -C "$d" DESTDIR=/app install
+            fi
+          else
+            echo "Warning: $d/Makefile not found, skipping" >&2
+          fi
+        done
+    sources:
+      - type: dir
+        path: ..
+
+  - name: bambuscan-tests
+    only-arches:
+      - x86_64
+    buildsystem: simple
+    build-commands:
+      - |
+        set -euo pipefail
+        DEST=/app/share/bambuscan/tests
+        mkdir -p "$DEST"
+
+        for d in tests/gpu tests/wlan; do
+          if [ -f "$d/Makefile" ]; then
+            make -C "$d" PREFIX=/app OUT_DIR="$DEST"
+          fi
+        done
+
+        if [ -f tests/gpu/gpu_verify.cpp ] && [ ! -f "$DEST/gpu_verify.exe" ]; then
+          /usr/lib/sdk/mingw-w64/bin/x86_64-w64-mingw32-g++ -O2 -std=c++17 -Wall -Wextra \
+            -static-libgcc -static-libstdc++ \
+            tests/gpu/gpu_verify.cpp -lgdi32 -lopengl32 -ldxgi -lole32 \
+            -o "$DEST/gpu_verify.exe"
+        fi
+        if [ -f tests/gpu/gpu_bench.cpp ] && [ ! -f "$DEST/gpu_bench.exe" ]; then
+          /usr/lib/sdk/mingw-w64/bin/x86_64-w64-mingw32-g++ -O2 -std=c++17 -Wall -Wextra \
+            -static-libgcc -static-libstdc++ \
+            tests/gpu/gpu_bench.cpp -lgdi32 -lopengl32 -ldxgi -lole32 \
+            -o "$DEST/gpu_bench.exe"
+        fi
+        if [ -f tests/gpu/native_cuda_bench.c ] && [ ! -f "$DEST/native_cuda_bench" ]; then
+          gcc -O2 -Wall -Wextra tests/gpu/native_cuda_bench.c -ldl -lm \
+            -o "$DEST/native_cuda_bench"
+        fi
+        if [ -f tests/wlan/wlan_test.c ] && [ ! -f "$DEST/wlan_test.exe" ]; then
+          /usr/lib/sdk/mingw-w64/bin/x86_64-w64-mingw32-gcc -O2 -Wall -Wextra \
+            tests/wlan/wlan_test.c -lwlanapi -liphlpapi -ladvapi32 -lws2_32 -lole32 -luuid \
+            -o "$DEST/wlan_test.exe"
+        fi
+        if [ -f tests/wlan/icmp_test.c ] && [ ! -f "$DEST/icmp_test.exe" ]; then
+          /usr/lib/sdk/mingw-w64/bin/x86_64-w64-mingw32-gcc -O2 -Wall -Wextra \
+            tests/wlan/icmp_test.c -liphlpapi -lws2_32 \
+            -o "$DEST/icmp_test.exe"
+        fi
+    sources:
+      - type: dir
+        path: ..
+
+  - name: bambuscan-integration
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 launcher/bambu-scan-launcher /app/bin/bambu-scan-launcher
+      - install -Dm644 flatpak/nvidia.icd /app/etc/OpenCL/vendors/nvidia.icd
+      - install -Dm644 flatpak/com.bambulab.BambuScan.desktop /app/share/applications/com.bambulab.BambuScan.desktop
+      - install -Dm644 flatpak/com.bambulab.BambuScan.metainfo.xml /app/share/metainfo/com.bambulab.BambuScan.metainfo.xml
+      - install -Dm644 flatpak/com.bambulab.BambuScan.svg /app/share/icons/hicolor/scalable/apps/com.bambulab.BambuScan.svg
+    sources:
+      - type: dir
+        path: ..

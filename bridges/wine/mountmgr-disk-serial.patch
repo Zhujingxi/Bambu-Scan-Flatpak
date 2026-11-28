@@ -1,0 +1,37 @@
+--- a/dlls/mountmgr.sys/device.c	2026-11-28 10:18:57.454895717 +0800
++++ b/dlls/mountmgr.sys/device.c	2026-11-28 10:18:57.468152408 +0800
+@@ -1892,6 +1892,26 @@
+     return status;
+ }
+ 
++/* read the serial number of the harddisk0 placeholder from a file at the root of drive C: */
++static void get_placeholder_disk_serial( struct disk_device *device )
++{
++    char buffer[128];
++    ULONG size = sizeof(buffer) - 1;
++    struct dos_drive *drive;
++
++    LIST_FOR_EACH_ENTRY( drive, &drives_list, struct dos_drive, entry )
++    {
++        struct read_volume_file_params params = { drive->volume->device->unix_mount, ".windows-disk-serial", buffer, &size };
++
++        if (drive->drive != 2 || !drive->volume->device->unix_mount) continue;
++        if (MOUNTMGR_CALL( read_volume_file, &params )) return;
++        buffer[size] = 0;
++        buffer[strcspn( buffer, "\r\n" )] = 0;
++        if (buffer[0]) device->serial = strdup( buffer );
++        return;
++    }
++}
++
+ /* driver entry point for the harddisk driver */
+ NTSTATUS WINAPI harddisk_driver_entry( DRIVER_OBJECT *driver, UNICODE_STRING *path )
+ {
+@@ -1905,6 +1925,7 @@
+     create_disk_device( DEVICE_HARDDISK, &device, NULL );
+ 
+     create_drive_devices();
++    get_placeholder_disk_serial( device );
+ 
+     return STATUS_SUCCESS;
+ }

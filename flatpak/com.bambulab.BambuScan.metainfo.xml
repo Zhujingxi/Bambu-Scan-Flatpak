@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.bambulab.BambuScan</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Bambu Scan</name>
+  <summary>3D Scanning &amp; Mesh Processing (Bambu Lab S1)</summary>
+  <description>
+    <p>
+      Unofficial Linux Flatpak wrapper for Bambu Scan, the 3D scanning and mesh
+      processing companion software for the Bambu Lab S1 3D scanner.
+    </p>
+    <p>
+      Runs the official Windows application inside Wine 11.0 with GPU acceleration
+      via CUDA, OpenCL, and Vulkan, plus native Linux NetworkManager Wi-Fi and
+      ICMP bridging for scanner discovery and wireless transfer. On first launch,
+      a graphical setup wizard imports the official Bambu Scan Windows installer.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.bambulab.BambuScan.desktop</launchable>
+  <developer id="com.bambulab">
+    <name>Bambu Scan Linux Wrapper Contributors</name>
+  </developer>
+  <url type="homepage">https://bambulab.com/</url>
+  <provides>
+    <binary>bambu-scan-launcher</binary>
+  </provides>
+  <categories>
+    <category>Graphics</category>
+    <category>3DGraphics</category>
+    <category>Engineering</category>
+  </categories>
+  <keywords>
+    <keyword>3D</keyword>
+    <keyword>Scanner</keyword>
+    <keyword>Mesh</keyword>
+    <keyword>Bambu Lab</keyword>
+    <keyword>CUDA</keyword>
+  </keywords>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.0.0.50" date="2026-11-27">
+      <description>
+        <p>Initial Flatpak wrapper release with Wine 11.0, CUDA/OpenCL/Vulkan acceleration, and NetworkManager Wi-Fi bridge.</p>
+      </description>
+    </release>
+  </releases>
+</component>

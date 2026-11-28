@@ -1,0 +1,35 @@
+# Flatpak build outputs & state
+.flatpak-builder/
+build-dir/
+repo/
+*.flatpak
+*.flatpakref
+
+# Compiled / extracted / vendor binaries (must never be committed)
+*.exe
+*.dll
+*.so
+*.so.*
+*.o
+*.obj
+*.a
+*.lib
+*.pdb
+*.model
+*.zip
+*.cab
+*.msi
+*.tar.xz
+*.tar.gz
+vendor/
+extracted/
+dist/
+tmp/
+.cache/
+__pycache__/
+*.pyc
+bench-results/*.raw*
+bench-results/*.log
+!assets/icon.svg
+!flatpak/*.svg
+!flatpak/*.png

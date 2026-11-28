@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Bambu Scan">
+  <defs>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#23262c"/>
+      <stop offset="100%" stop-color="#17191d"/>
+    </linearGradient>
+    <linearGradient id="mesh-fill-top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#353b45" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#22262d" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="mesh-fill-scan" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2CAD00" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#2CAD00" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="laser-beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2CAD00" stop-opacity="0"/>
+      <stop offset="18%" stop-color="#2CAD00" stop-opacity="0.9"/>
+      <stop offset="50%" stop-color="#5CFF2E" stop-opacity="1"/>
+      <stop offset="82%" stop-color="#2CAD00" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#2CAD00" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Dark rounded square base -->
+  <rect x="12" y="12" width="232" height="232" rx="48" fill="url(#bg-grad)" stroke="#2e333b" stroke-width="4"/>
+
+  <!-- Subtle scanner reticle corner brackets -->
+  <g fill="none" stroke="#2CAD00" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity="0.95">
+    <path d="M 46 76 L 46 48 Q 46 46 48 46 L 76 46"/>
+    <path d="M 180 46 L 208 46 Q 210 46 210 48 L 210 76"/>
+    <path d="M 46 180 L 46 208 Q 46 210 48 210 L 76 210"/>
+    <path d="M 180 210 L 208 210 Q 210 210 210 208 L 210 180"/>
+  </g>
+
+  <!-- 3D faceted mesh object -->
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <!-- Upper facets -->
+    <polygon points="128,44 68,108 128,128" fill="url(#mesh-fill-top)" stroke="#d1d5db" stroke-width="3.5"/>
+    <polygon points="128,44 188,108 128,128" fill="#2a2f37" stroke="#f3f4f6" stroke-width="3.5"/>
+    <polygon points="68,108 128,128 96,174" fill="#252930" stroke="#9ca3af" stroke-width="3"/>
+    <polygon points="188,108 128,128 160,174" fill="#2e343e" stroke="#e5e7eb" stroke-width="3"/>
+
+    <!-- Scanned lower facets highlighted by Bambu green -->
+    <polygon points="128,128 96,174 128,212" fill="url(#mesh-fill-scan)" stroke="#2CAD00" stroke-width="3.5"/>
+    <polygon points="128,128 160,174 128,212" fill="url(#mesh-fill-scan)" stroke="#3be006" stroke-width="3.5"/>
+    <polygon points="68,108 96,174 128,212" fill="#1e2228" fill-opacity="0.7" stroke="#4ade80" stroke-opacity="0.55" stroke-width="2.5"/>
+    <polygon points="188,108 160,174 128,212" fill="#1e2228" fill-opacity="0.7" stroke="#4ade80" stroke-opacity="0.65" stroke-width="2.5"/>
+
+    <!-- Internal triangulation struts -->
+    <line x1="128" y1="44" x2="128" y2="212" stroke="#f9fafb" stroke-opacity="0.35" stroke-width="2"/>
+    <line x1="68" y1="108" x2="188" y2="108" stroke="#e5e7eb" stroke-opacity="0.28" stroke-width="2"/>
+    <line x1="96" y1="174" x2="160" y2="174" stroke="#2CAD00" stroke-opacity="0.7" stroke-width="2.5"/>
+  </g>
+
+  <!-- Laser scan glow & beam lines -->
+  <rect x="34" y="121" width="188" height="14" rx="7" fill="#2CAD00" opacity="0.22"/>
+  <rect x="28" y="126" width="200" height="4" rx="2" fill="url(#laser-beam)"/>
+  <line x1="48" y1="142" x2="208" y2="142" stroke="#2CAD00" stroke-width="2" stroke-dasharray="6 6" opacity="0.65"/>
+  <line x1="58" y1="156" x2="198" y2="156" stroke="#2CAD00" stroke-width="1.5" stroke-dasharray="4 7" opacity="0.45"/>
+
+  <!-- Mesh vertex nodes -->
+  <g>
+    <circle cx="128" cy="44" r="5" fill="#f9fafb"/>
+    <circle cx="68" cy="108" r="4.5" fill="#d1d5db"/>
+    <circle cx="188" cy="108" r="4.5" fill="#f3f4f6"/>
+    <circle cx="128" cy="128" r="6" fill="#5CFF2E" stroke="#1c1e22" stroke-width="2"/>
+    <circle cx="96" cy="174" r="4.5" fill="#2CAD00"/>
+    <circle cx="160" cy="174" r="4.5" fill="#2CAD00"/>
+    <circle cx="128" cy="212" r="5" fill="#3be006"/>
+  </g>
+</svg>
