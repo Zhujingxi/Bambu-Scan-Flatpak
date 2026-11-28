@@ -36,10 +36,11 @@ flatpak run com.bambulab.BambuScan --install-installer /path/to/Bambu_Scan_01.00
 
 Verified on **Linux x86-64** with **NVIDIA GeForce RTX 5060 Ti** (`compute_capability 12.0`, driver `595.99.02`, CUDA `13020`):
 
-- **`18 / 18` checks passed (`FAIL=0`, `SKIP=0`)** via `./scripts/verify-flatpak.sh --verbose`:
+- **`21 / 21` checks passed (`FAIL=0`, `SKIP=0`)** via `./scripts/verify-flatpak.sh --installer <path to installer>`, on a build made from a clean checkout:
   - Flatpak metadata, XDG desktop validation, `--verify-env`, non-interactive installer import (`01.00.00.50`), firmware & DLL payloads under `C:\Program Files\Bambu Scan` and `system32`.
   - GPU verification (`tests/gpu/gpu_verify.cpp`): CUDA 12, TensorRT 10 (`nvinfer_10.dll` inference on `G2/image_HQ.model`), CUDA–OpenGL interop, OpenCL 3.0, and Vulkan `1.4` on RTX 5060 Ti.
   - Wi-Fi & network verification (`tests/wlan/wlan_test.c`, `tests/wlan/icmp_test.c`, `ipconfig /release`): live NetworkManager interface/scan/profile round-trip + mock AP state machine + unprivileged ICMP ping + `ipconfig /release` (`exit 0`).
+  - Scanner prerequisites: own hostname resolves to NIC addresses, `D:` maps the Documents folder, soft license activation does not fail at startup.
   - Live GUI launch: visible Qt splash & main application startup (`AppWinHome3dEvok`, `AppWinMain3dEvok`, `3840x1990` OpenGL viewport on RTX 5060 Ti, `h264_nvenc` encoder open, `WirelessConnectFlowController` active, zero page faults).
 - **Live Bambu S1 (2026-11-28, Wi-Fi hotspot)**: discovery, control channel, bundled firmware update `01.00.07.00 -> 01.01.00.00` and live camera video work. Two fixes were needed: `libbambuscan_netfix.so` now resolves the machine's own hostname to its NIC addresses (the SDK builds its UDP discovery sockets from that lookup, and `/etc/hosts` gives only `127.0.1.1`), and the installer's `$APPDATA` payload goes to `C:\ProgramData\BambuScan` (where the app looks for firmware).
 - **Project folder**: Wine exposes `Documents` as a symlink, which Windows volume APIs see as a mount point with no volume information (`GetVolumeInformationW` fails with error 144), so "New project" showed "Unable to retrieve disk information". The launcher maps `D:` to the host Documents folder and sets the Documents shell folder to `D:\`, so the default project folder is `D:\BambuScan\Projects` (`~/Documents/BambuScan/Projects`). Saving or exporting into `Desktop` or `Downloads` (still symlinks) is untested.
